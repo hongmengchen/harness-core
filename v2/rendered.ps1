@@ -2,7 +2,7 @@
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 function Assert-RenderedControls([int] $ProcessId, [string] $ProductId) {
     $expected = @{
-        'harness-desk' = @('Skill Stats','设置')
+        'harness-desk' = @('技能统计','设置')
         'harness-sessions' = @('本机会话')
         'git-branch-manager' = @('搜索仓库')
         'skill-stats' = @('技能排行','时间范围')
