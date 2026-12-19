@@ -192,6 +192,11 @@ function Start-IsolatedProcess([string] $File, [string] $Arguments, [string] $Wo
     $vars['NPM_CONFIG_USERCONFIG'] = Join-Path $Work 'home/.npmrc'
     $vars['KUBECONFIG'] = Join-Path $Work 'home/.kube/config'
     $vars['HMCK_DISABLE_STATS_INDEX'] = '1'
+    if ($Arguments -eq '') {
+        $vars['RUST_BACKTRACE'] = '1'
+        $info.RedirectStandardError = $true
+        $info.StandardErrorEncoding = [Text.Encoding]::UTF8
+    }
     return [Diagnostics.Process]::Start($info)
 }
 
@@ -281,12 +286,16 @@ function Test-AppProcess($Product, [string] $Main, [string] $Work, [hashtable] $
     $observed = @{}
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $app = Start-IsolatedProcess $Main '' $Work
+    $stderr = $app.StandardError.ReadToEndAsync()
     try {
         $since = $null
         $stable = $false
         do {
             $app.Refresh()
-            if ($app.HasExited) { throw "Premature application exit ($($app.ExitCode))." }
+            if ($app.HasExited) {
+                if ($stderr.Wait(3000)) { $stderr.Result -split "`n" | Select-Object -First 20 | ForEach-Object { Write-Host "[$id] $_" } }
+                throw "Premature application exit ($($app.ExitCode))."
+            }
             if (!$Metrics.Window -and [WindowProbe]::Found($app.Id)) {
                 $Metrics.Window = $clock.ElapsedMilliseconds
             }
