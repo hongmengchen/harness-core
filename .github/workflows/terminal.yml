@@ -1,0 +1,85 @@
+name: Terminal builds
+on:
+  workflow_call:
+    inputs:
+      command:
+        required: true
+        type: string
+      installers:
+        type: boolean
+        default: true
+      reminders:
+        type: boolean
+        default: false
+      verify-release:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      GOWORK: 'off'
+      COMMAND: ${{ inputs.command }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Check command name
+        shell: pwsh
+        run: |
+          if ($env:COMMAND -cnotmatch '^[a-z][a-z0-9-]{1,48}$') { throw 'Invalid command name' }
+      - name: Shell npm installer
+        if: runner.os == 'Linux' && inputs.installers
+        run: sh tests/install-npm.sh "$COMMAND"
+      - name: PowerShell npm installer
+        if: runner.os == 'Linux' && inputs.installers
+        shell: pwsh
+        run: ./tests/install-npm.ps1 -Bin $env:COMMAND
+      - name: Restore embedded skill
+        if: runner.os == 'Linux'
+        run: npx --yes skills@1.10.1 install --frozen-lockfile --agent claude-code
+      - name: Reminder protocol
+        if: runner.os == 'Linux' && inputs.reminders
+        run: node --test desk/reminders.test.cjs
+      - name: Formatting and vet
+        if: runner.os == 'Linux'
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+      - run: go test -mod=readonly ./...
+      - run: go mod verify
+      - name: npm source
+        if: runner.os == 'Linux'
+        run: sh tests/npm-source.sh
+      - name: Release verification tests
+        if: runner.os == 'Linux' && inputs.verify-release
+        run: python3 scripts/test-verify-release.py
+      - name: Build and check the actual executable
+        shell: pwsh
+        run: |
+          $bin=Join-Path $env:RUNNER_TEMP $env:COMMAND
+          if ($IsWindows) { $bin += '.exe' }
+          go build -mod=readonly -trimpath -o $bin .
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          $text=& $bin version
+          if ($LASTEXITCODE -or !$text) { throw 'Missing version output' }
+          if (Test-Path plugin.json) {
+            $version=(Get-Content plugin.json -Raw | ConvertFrom-Json).version
+            if (!$version -or $text -notmatch ('(?<![0-9.])'+[regex]::Escape($version)+'(?![0-9.])')) { throw 'Executable and plugin versions differ' }
+          }
+          $text

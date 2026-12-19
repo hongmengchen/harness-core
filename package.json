@@ -6,6 +6,7 @@
   "description": "Build-time desktop runtime and typed bridge for Harness tools",
   "files": [
     "desktop",
+    "theme/theme.css",
     "tsconfig.json",
     "LICENSE",
     "build.cjs"

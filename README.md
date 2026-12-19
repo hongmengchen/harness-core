@@ -10,3 +10,5 @@ Shared source for the Harness desktop and terminal tools. MIT.
 
 Node 24, Go 1.24.3 or later. Run `npm ci --ignore-scripts`, `npm test`, and `go test ./...`.
 Release immutable revisions. Update consumer lockfiles together with tests of their standalone, plugin and terminal entry points.
+
+The desktop build emits the shared stylesheet and the Windows project launcher only when their output paths are declared in the consuming .gitignore. Native Go tools can embed the same theme through the theme package. The read-only reusable workflow in .github/workflows/terminal.yml verifies the caller’s platform builds, install scripts and executable versions. Pin it to the same full commit as the module.
