@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
     $env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_REPOSITORY -ne 'hongmengchen/harness-core' -or
     !(Get-Process -Name Runner.Worker -ErrorAction SilentlyContinue)) { throw 'Hosted Actions runner required' }
+. "$PSScriptRoot/window-probe.ps1"
 $cases = @(
     ,@('harness-desk','Harness Desk','1.13.0','b4257129cf4ba96ac9e2f3faa3f7928dca07f1cf93f18619aab9c03a066c21a6')
     ,@('harness-sessions','Harness Sessions','1.24.0','3f212450e1ca155dabb59cffe2b14dabcb605b366fa58380cc8a7d9805956991')
@@ -31,8 +32,8 @@ foreach ($case in $cases) {
     do {
         $app.Refresh()
         if ($app.HasExited) { throw "Early exit of $id" }
-        if (!$first -and $app.MainWindowHandle -ne [IntPtr]::Zero) { $first = $clock.ElapsedMilliseconds }
-        Start-Sleep -Milliseconds 200
+        if (!$first -and [WindowProbe]::Found($app.Id)) { $first = $clock.ElapsedMilliseconds }
+        Start-Sleep -Milliseconds 50
     } while ($clock.ElapsedMilliseconds -lt 10000)
     $snapshot = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize,CreationDate
     $tree = @($snapshot | Where-Object ProcessId -eq $app.Id)

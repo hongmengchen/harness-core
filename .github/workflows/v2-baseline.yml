@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [refactor/tauri-v2]
-    paths: [.github/workflows/v2-baseline.yml, v2/baseline.ps1]
+    paths: [.github/workflows/v2-baseline.yml, v2/baseline.ps1, v2/window-probe.ps1]
 permissions:
   contents: read
 jobs:
