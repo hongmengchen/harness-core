@@ -16,9 +16,11 @@
     "test": "npm run build && node --test tests/*.test.cjs"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
     "@types/node": "24.10.1",
-    "typescript": "5.9.3",
+    "adm-zip": "0.6.1",
     "cordis": "4.0.0-rc.15",
-    "semver": "7.8.6"
+    "semver": "7.8.6",
+    "typescript": "5.9.3"
   }
 }

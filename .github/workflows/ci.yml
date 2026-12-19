@@ -17,3 +17,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: go test ./...
+      - name: Test Tauri 2 host, import and plugin transactions
+        if: runner.os == 'Windows'
+        working-directory: crates/desktop
+        run: cargo test --locked

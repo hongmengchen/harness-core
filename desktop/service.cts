@@ -1,7 +1,7 @@
 import type {Socket} from 'node:net'
 type Pending={resolve:(v:unknown)=>void;reject:(err:Error)=>void}
 interface Options {
-  root:string; manifest:{version:string}; dir:string; cache:string; legacy:string; worker:string
+  root:string; manifest:{version:string;protocol?:number;id?:string}; dir:string; cache:string; legacy:string; worker:string
   native:(name:string,value:unknown)=>unknown
   event:(name:string,value:unknown)=>void
   failed:(message:string)=>void
@@ -23,7 +23,16 @@ function openPipe(pipe:string):Promise<Socket> {
 }
 
 export async function connect(options:Options, retries=2):Promise<{call:(method:string,...args:unknown[])=>Promise<unknown>;close:()=>void;pending:Map<string,Pending>}> {
-  const {root, manifest, dir, cache, legacy, worker, native, event, failed}=options
+  const {root, manifest, worker, native, event, failed}=options
+  let {dir,cache,legacy}=options
+  const protocol=manifest.protocol===2?2:1
+  if(protocol===2){
+    const base=process.env.HMCK_V2_ROOT||path.join(require('node:os').homedir(),'.config','hmck','v2')
+    if(!manifest.id||!['git-branch-manager','harness-sessions'].includes(manifest.id))throw Error('无效的服务标识')
+    dir=path.join(base,manifest.id)
+    cache=path.join(dir,'runtime')
+    legacy=path.join(dir,'no-legacy','settings.json')
+  }
   fs.mkdirSync(cache,{recursive:true})
   const key = path.join(cache,'endpoint')
   try { fs.writeFileSync(key, randomUUID(), {flag:'wx', mode:0o600}) }
@@ -77,14 +86,17 @@ export async function connect(options:Options, retries=2):Promise<{call:(method:
     return new Promise((resolve,reject) => {
       const id=randomUUID()
       pending.set(id,{resolve,reject})
-      send({id,method,args,protocol:1})
+      send({id,method,args,protocol})
     })
   }
   function close() { closed=true; client.destroy() }
   // A worker can exit between a successful pipe connection and its handshake.
   // Retry only the handshake. Never replay caller operations.
   let version
-  try { version=await call('$hello') }
+  try {
+    const timer=setTimeout(()=>client.destroy(),15000)
+    try{ version=await call('$hello') }finally{ clearTimeout(timer) }
+  }
   catch(err) {
     close()
     if (!retries) throw err

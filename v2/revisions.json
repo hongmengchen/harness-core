@@ -1,0 +1,10 @@
+{
+  "harness-desk": "bb137014c0c2dc1901ba3e833d809fa83d7ee2a5",
+  "harness-sessions": "f5a109d4e79aa8c63c2f5a3f1ed3e605a0c51bbc",
+  "git-branch-manager": "63f24980a3582ac411b408885f3fa59cbfed905d",
+  "skill-stats": "3fad06bdee5035a311733bf3579de089d704a928",
+  "harness-terminal": "0dba9ce4c0de3b194ef1338e0a4fcdf742ffd88f",
+  "argo-token": "5f3babf6e7452a184d7601beaaab29e6cf542701",
+  "kube-token": "812a93fd664dfe3bf63b4a5f68dd2ec727055a3a",
+  "npm-token": "51f1da8b34f8ac256679583a2f73b78b77ab0c14"
+}

@@ -1,0 +1,258 @@
+use crate::{manifest::*, store::*};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashSet,
+    fs,
+    io::{Cursor, Read},
+    time::Duration,
+};
+const LIMIT: u64 = 256 * 1024 * 1024;
+fn valid(x: &Value) -> bool {
+    let id = x["id"].as_str().unwrap_or_default();
+    official(id)
+        && x["protocol"] == 2
+        && x["platform"] == "win32-x64"
+        && x["permissions"].is_array()
+        && x["version"]
+            .as_str()
+            .is_some_and(|s| semver::Version::parse(s).is_ok())
+        && x["sha256"]
+            .as_str()
+            .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+}
+async fn get(url: &str, limit: u64) -> R<Vec<u8>> {
+    let mut resp = reqwest::Client::builder()
+        .timeout(Duration::from_secs(if limit < LIMIT { 5 } else { 100 }))
+        .build()
+        .map_err(err)?
+        .get(url)
+        .send()
+        .await
+        .map_err(err)?
+        .error_for_status()
+        .map_err(err)?;
+    let mut data = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(err)? {
+        if (data.len() + chunk.len()) as u64 > limit {
+            return Err("超过下载限制".into());
+        }
+        data.extend_from_slice(&chunk)
+    }
+    Ok(data)
+}
+pub async fn list(s: &Store) -> R<Vec<Value>> {
+    let mut items: Vec<Value> =
+        serde_json::from_slice(&fs::read(s.payload.join("catalog.json")).map_err(err)?)
+            .map_err(err)?;
+    items.retain(valid);
+    for x in &mut items {
+        x["local"] = true.into();
+    }
+    let channel = if VERSION.contains('-') {
+        "beta"
+    } else {
+        "stable"
+    };
+    let url=format!("https://raw.githubusercontent.com/hongmengchen/harness-desk/main/plugins/v2/{channel}.json");
+    if let Ok(bytes) = get(&url, 1024 * 1024).await {
+        if let Ok(catalog) = serde_json::from_slice::<Vec<Value>>(&bytes) {
+            for mut x in catalog.into_iter().filter(valid) {
+                let parse =
+                    |v: &Value| semver::Version::parse(v["version"].as_str().unwrap()).unwrap();
+                if parse(&x).pre.is_empty() != (channel == "stable") {
+                    continue;
+                }
+                x["local"] = false.into();
+                if let Some(existing) = items.iter_mut().find(|i| i["id"] == x["id"]) {
+                    if parse(&x) > parse(existing) {
+                        *existing = x
+                    }
+                } else {
+                    items.push(x)
+                }
+            }
+        }
+    }
+    Ok(items)
+}
+pub async fn fetch(s: &Store, x: &Value) -> R<Vec<u8>> {
+    if !valid(x) {
+        return Err("目录条目无效".into());
+    }
+    let id = x["id"].as_str().unwrap();
+    let version = x["version"].as_str().unwrap();
+    if x["local"] == true {
+        return fs::read(s.payload.join("packages").join(format!("{id}-plugin.zip"))).map_err(err);
+    }
+    get(
+        &format!(
+            "https://github.com/hongmengchen/{id}/releases/download/desktop-v{version}/{id}-plugin.zip"
+        ),
+        LIMIT,
+    )
+    .await
+}
+pub fn stage(s: &Store, x: &Value, bytes: Vec<u8>) -> R<String> {
+    if !valid(x) || bytes.len() as u64 > LIMIT {
+        return Err("插件无效".into());
+    }
+    let id = x["id"].as_str().unwrap();
+    let hash = hex::encode(Sha256::digest(&bytes));
+    if x["sha256"] != hash {
+        return Err("插件校验失败，原版本已保留".into());
+    }
+    let root = s.cache.join("plugins").join(id);
+    fs::create_dir_all(&root).map_err(err)?;
+    let tmp = tempfile::tempdir_in(&root).map_err(err)?;
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
+    let mut names = HashSet::new();
+    let mut remaining = LIMIT;
+    if zip.len() > 5000 {
+        return Err("插件文件过多".into());
+    }
+    for i in 0..zip.len() {
+        let entry = zip.by_index(i).map_err(err)?;
+        let name = entry.name().trim_end_matches('/');
+        if !safe(name) || !names.insert(name.to_lowercase()) || entry.is_symlink() {
+            return Err("包内路径无效".into());
+        }
+        if entry.is_dir() {
+            continue;
+        }
+        let path = tmp.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).map_err(err)?;
+        let mut f = fs::File::create_new(path).map_err(err)?;
+        let n = std::io::copy(&mut entry.take(remaining + 1), &mut f).map_err(err)?;
+        remaining = remaining.checked_sub(n).ok_or("解压内容超过限制")?;
+    }
+    let verify = |root: &std::path::Path| -> R<()> {
+        let m = Manifest::read(root, id)?;
+        if x["version"] != m.version || x["permissions"] != serde_json::json!(m.permissions) {
+            return Err("清单与目录不一致".into());
+        }
+        Ok(())
+    };
+    verify(tmp.path())?;
+    let dest = root.join(&hash);
+    if dest.exists() {
+        // The previous transaction may have failed after staging but before activation.
+        // Only reuse byte-identical regular files, including an identical directory tree.
+        fn same(a: &std::path::Path, b: &std::path::Path) -> R<()> {
+            if b.is_symlink() || a.is_dir() != b.is_dir() {
+                return Err("本地文件冲突".into());
+            }
+            if a.is_dir() {
+                if fs::read_dir(a).map_err(err)?.count() != fs::read_dir(b).map_err(err)?.count() {
+                    return Err("本地目录不一致".into());
+                }
+                for entry in fs::read_dir(a).map_err(err)? {
+                    let f = entry.map_err(err)?;
+                    same(&f.path(), &b.join(f.file_name()))?;
+                }
+            } else if fs::read(a).map_err(err)? != fs::read(b).map_err(err)? {
+                return Err("本地副本被修改".into());
+            }
+            Ok(())
+        }
+        same(tmp.path(), &dest)?;
+        return Ok(hash);
+    }
+    fs::rename(tmp.path(), dest).map_err(err)?;
+    Ok(hash)
+}
+pub fn change(s: &Store, id: &str, action: &str, hash: Option<String>) -> R<()> {
+    s.edit(id, |p| {
+        if p.locked {
+            return Err("请先解锁版本".into());
+        }
+        match action {
+            "remove" => {
+                *p = Slot {
+                    removed: true,
+                    ..Default::default()
+                };
+                return Ok(());
+            }
+            "install" => {
+                if !p.removed && p.active == hash {
+                    return Err("已安装相同版本".into());
+                }
+                p.previous = p.active.take();
+                p.active = hash;
+                p.removed = false;
+                p.disabled = false;
+            }
+            "rollback" => {
+                if p.previous.is_none() && (!BUILTINS.contains(&id) || p.active.is_none()) {
+                    return Err("没有可回退版本".into());
+                }
+                std::mem::swap(&mut p.active, &mut p.previous)
+            }
+            _ => return Err("未知操作".into()),
+        }
+        Manifest::read(&s.root(id, p)?, id)?;
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::io::Write;
+    fn package(version: &str, path: &str) -> (Value, Vec<u8>) {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let m = json!({"id":"argo-token","name":"Argo","protocol":2,"version":version,"platforms":["win32-x64"],"engines":{"harnessDesk":"^2.0.0"},"entries":{"cli":{"runtime":"native","file":"argo-token.exe"},"tui":{"runtime":"native","file":"argo-token.exe"}}});
+        for (name, data) in [("plugin.json", m.to_string()), (path, "dummy".into())] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(data.as_bytes()).unwrap();
+        }
+        let data = zip.finish().unwrap().into_inner();
+        (
+            json!({"id":"argo-token","platform":"win32-x64","version":version,"protocol":2,"sha256":hex::encode(Sha256::digest(&data)),"permissions":[]}),
+            data,
+        )
+    }
+    #[test]
+    fn activate_rollback_reject_and_reinstall() {
+        let (_d, s) = fixture();
+        let id = "argo-token";
+        for version in ["2.0.1", "2.0.2"] {
+            let (entry, data) = package(version, "argo-token.exe");
+            let hash = stage(&s, &entry, data.clone()).unwrap();
+            assert_eq!(hash, stage(&s, &entry, data).unwrap());
+            change(&s, id, "install", Some(hash)).unwrap();
+            assert_eq!(s.lookup(id).unwrap().1.version, version);
+        }
+        let (mut x, b) = package("2.0.3", "argo-token.exe");
+        x["permissions"] = json!(["unreviewed"]);
+        assert!(stage(&s, &x, b).is_err());
+        let (x, b) = package("2.0.4", "../argo-token.exe");
+        assert!(stage(&s, &x, b).is_err());
+        assert!(stage(&s, &x, vec![]).is_err());
+        assert_eq!(s.lookup(id).unwrap().1.version, "2.0.2");
+        s.edit(id, |p| {
+            p.locked = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(change(&s, id, "rollback", None).is_err());
+        s.edit(id, |p| {
+            p.locked = false;
+            Ok(())
+        })
+        .unwrap();
+        change(&s, id, "rollback", None).unwrap();
+        assert_eq!(s.lookup(id).unwrap().1.version, "2.0.1");
+        s.edit(id, |p| {
+            p.disabled = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(s.lookup(id).is_err());
+        change(&s, id, "remove", None).unwrap();
+        assert!(s.lookup(id).is_err());
+    }
+}

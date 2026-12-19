@@ -1,0 +1,187 @@
+#requires -Version 7.3
+[CmdletBinding()]
+param(
+    [ValidateSet('All', 'Core', 'Terminal', 'Plugins', 'Desk', 'Installers')]
+    [string] $Stage = 'All',
+    [switch] $Bootstrap,
+    [switch] $DryRun,
+    [string] $RustBin
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$core = Join-Path $root 'harness-core'
+$packer = Join-Path $core 'v2/pack.cjs'
+$tauri = Join-Path $core 'node_modules/.bin/tauri.cmd'
+$candidate = Join-Path $root 'candidate'
+$work = Join-Path $root 'target/v2-local'
+$bundleConfig = Join-Path $work 'nsis.json'
+$target = 'x86_64-pc-windows-msvc'
+$desktop = @('git-branch-manager', 'harness-sessions', 'skill-stats')
+$plugins = $desktop + @('argo-token', 'kube-token', 'npm-token')
+$apps = @('harness-desk') + $desktop
+
+function Set-BuildEnvironment([Diagnostics.ProcessStartInfo] $Info) {
+    # Never mutate the caller's profile, npm configuration or signing environment.
+    $vars = $Info.Environment
+    $vars.Clear()
+    foreach ($key in @(
+        'Path','PATHEXT','SystemRoot','SystemDrive','WINDIR','ComSpec','ProgramData',
+        'ProgramFiles','ProgramFiles(x86)','ProgramW6432','CommonProgramFiles',
+        'CommonProgramFiles(x86)','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS',
+        'INCLUDE','LIB','LIBPATH','VSINSTALLDIR','VCINSTALLDIR','VCToolsInstallDir',
+        'WindowsSdkDir','WindowsSDKVersion','UniversalCRTSdkDir','UCRTVersion','GOROOT'
+    )) {
+        $value = [Environment]::GetEnvironmentVariable($key)
+        if ($value) { $vars[$key] = $value }
+    }
+    $folders = @{
+        HOME='home'; USERPROFILE='home'; APPDATA='home/AppData/Roaming'; LOCALAPPDATA='home/AppData/Local'
+        TEMP='tmp'; TMP='tmp'; TMPDIR='tmp'; HMCK_V2_ROOT='profile'; XDG_CONFIG_HOME='home/.config'
+        XDG_CACHE_HOME='cache'; NPM_CONFIG_CACHE='npm'; GOPATH='go'; GOCACHE='go-build'
+        GOMODCACHE='go/pkg/mod'; CARGO_HOME='cargo'; CARGO_TARGET_DIR='rust'; RUSTUP_HOME='rustup'
+    }
+    foreach ($key in $folders.Keys) {
+        $dir = Join-Path $work $folders[$key]
+        [void][IO.Directory]::CreateDirectory($dir)
+        $vars[$key] = $dir
+    }
+    if ($RustBin) { $vars['Path'] = "$RustBin;" + $vars['Path'] }
+    $vars['CI'] = 'true'
+    $vars['CARGO_PROFILE_RELEASE_LTO'] = 'false'
+    $vars['CARGO_PROFILE_RELEASE_CODEGEN_UNITS'] = '8'
+    $vars['CARGO_NET_RETRY'] = '4'
+    $vars['CARGO_PROFILE_RELEASE_DEBUG'] = '0'
+    $vars['HMCK_CANDIDATE'] = $candidate
+    $vars['GOWORK'] = 'off'
+    $vars['GOENV'] = 'off'
+    $vars['GOFLAGS'] = '-mod=readonly'
+    $vars['NPM_CONFIG_USERCONFIG'] = Join-Path $work 'home/.npmrc'
+    $vars['NPM_CONFIG_GLOBALCONFIG'] = Join-Path $work 'home/global.npmrc'
+    $vars['NPM_CONFIG_UPDATE_NOTIFIER'] = 'false'
+    $vars['ELECTRON_SKIP_BINARY_DOWNLOAD'] = '1'
+    $vars['GIT_CONFIG_NOSYSTEM'] = '1'
+    $vars['GIT_CONFIG_GLOBAL'] = Join-Path $work 'home/.gitconfig'
+    $vars['GIT_TERMINAL_PROMPT'] = '0'
+    # Both desktop npm lockfiles pin a public GitHub dependency via git+ssh.
+    $vars['GIT_CONFIG_COUNT'] = '2'
+    $vars['GIT_CONFIG_KEY_0'] = 'url.https://github.com/.insteadOf'
+    $vars['GIT_CONFIG_VALUE_0'] = 'ssh://git@github.com/'
+    $vars['GIT_CONFIG_KEY_1'] = 'url.https://github.com/.insteadOf'
+    $vars['GIT_CONFIG_VALUE_1'] = 'git@github.com:'
+}
+
+function Invoke-BuildStep([string] $Directory, [string] $Tool, [string[]] $Arguments) {
+    $display = @($Tool) + $Arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }
+    Write-Host "[$Directory] $($display -join ' ')"
+    if ($DryRun) { return }
+
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.WorkingDirectory = Join-Path $root $Directory
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    Set-BuildEnvironment $info
+    $executable = (Get-Command $Tool -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    if ($Tool.EndsWith('.cmd')) {
+        # Drop cmd AutoRun and delayed expansion. Quote the shim and config path
+        # independently, including when the checkout contains spaces or &.
+        $info.FileName = Join-Path $env:SystemRoot 'System32/cmd.exe'
+        $info.Environment['H2_COMMAND'] = $executable
+        $info.Environment['H2_CONFIG'] = $bundleConfig
+        $tokens = foreach ($arg in $Arguments) {
+            if ($arg -eq $bundleConfig) { '"%H2_CONFIG%"' }
+            elseif ($arg -match '^[a-zA-Z0-9._=-]+$') { $arg }
+            else { throw "Invalid batch argument: $arg" }
+        }
+        $info.Arguments = '/d /v:off /s /c ""%H2_COMMAND%" ' + ($tokens -join ' ') + '"'
+    } else {
+        $info.FileName = $executable
+        foreach ($arg in $Arguments) { $info.ArgumentList.Add($arg) }
+    }
+    $process = [Diagnostics.Process]::Start($info)
+    try {
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) { throw "[$Directory] $Tool failed (exit $($process.ExitCode))" }
+    } finally {
+        $process.Dispose()
+    }
+}
+
+function Initialize-NodeProject([string] $Directory) {
+    if ($Bootstrap) {
+        Invoke-BuildStep $Directory 'npm.cmd' @('ci','--include=dev','--ignore-scripts','--no-fund','--no-audit')
+    }
+}
+
+if (-not $DryRun -and (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64')) {
+    throw 'This build requires Windows x64.'
+}
+foreach ($repo in $plugins + @('harness-core','harness-desk','harness-terminal')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $repo) -PathType Container)) { throw "Missing checkout: $repo" }
+}
+if (-not $DryRun -and $Stage -in 'All','Plugins','Installers') {
+        if ($RustBin) {
+            $RustBin = (Resolve-Path -LiteralPath $RustBin).Path
+        } else {
+            # Invoke the installed compiler directly. Avoid a rustup proxy trying
+            # to install a toolchain into the isolated home on first use.
+            $rustup = $env:RUSTUP_HOME ?? (Join-Path $env:USERPROFILE '.rustup')
+            $stable = Join-Path $rustup "toolchains/stable-$target/bin"
+            if (Test-Path -LiteralPath (Join-Path $stable 'cargo.exe')) { $RustBin = $stable }
+        }
+        if ($RustBin) {
+            foreach ($exe in 'cargo.exe','rustc.exe') {
+                if (-not (Test-Path -LiteralPath (Join-Path $RustBin $exe) -PathType Leaf)) {
+                    throw "Missing $exe in -RustBin"
+                }
+            }
+        }
+}
+Write-Host "Root=$root Stage=$Stage Bootstrap=$Bootstrap DryRun=$DryRun"
+if ($Stage -in 'All','Core') {
+    Initialize-NodeProject 'harness-core'
+    # The test script runs npm run build first, producing dist/{worker,service}.cjs.
+    Invoke-BuildStep 'harness-core' 'npm.cmd' @('test')
+    Invoke-BuildStep 'harness-core' 'go.exe' @('test','-count=1','./...')
+}
+if ($Stage -in 'All','Terminal') {
+    Invoke-BuildStep 'harness-terminal' 'go.exe' @('test','-count=1','./...')
+    if (-not $DryRun) { [void][IO.Directory]::CreateDirectory($candidate) }
+    Invoke-BuildStep 'harness-terminal' 'go.exe' @('build','-trimpath','-ldflags','-s -w -X main.version=2.0.0-beta.1','-o',(Join-Path $candidate 'hmck.exe'),'.')
+}
+if ($Stage -in 'All','Plugins') {
+    foreach ($id in $plugins) {
+        if ($id -in 'git-branch-manager','harness-sessions') {
+            Initialize-NodeProject $id
+            if ($id -eq 'harness-sessions') { Invoke-BuildStep $id 'npm.cmd' @('run','build:index') }
+            Invoke-BuildStep $id 'npm.cmd' @('run','plugin')
+        }
+        Invoke-BuildStep $id 'node.exe' @($packer,$id,$candidate)
+    }
+    # Only execute candidates after all six packages were freshly built here.
+    Invoke-BuildStep 'harness-core' 'node.exe' @('--test','v2/verify.test.cjs')
+}
+if ($Stage -in 'All','Desk') {
+    Initialize-NodeProject 'harness-desk/v2-ui'
+    Invoke-BuildStep 'harness-desk/v2-ui' 'npm.cmd' @('run','build')
+    Invoke-BuildStep 'harness-desk' 'node.exe' @($packer,'harness-desk',$candidate)
+}
+if ($Stage -in 'All','Installers') {
+    Write-Host "Tauri override: $bundleConfig (useLocalToolsDir=true, NSIS currentUser)"
+    if (-not $DryRun) {
+        [void][IO.Directory]::CreateDirectory($work)
+        Set-Content -LiteralPath $bundleConfig -Encoding utf8NoBOM -Value '{"bundle":{"useLocalToolsDir":true,"windows":{"nsis":{"installMode":"currentUser"}}}}'
+    }
+    foreach ($id in $apps) {
+        $config = Get-Content -Raw -LiteralPath (Join-Path $root "$id/src-tauri/tauri.conf.json") | ConvertFrom-Json
+        if ($config.bundle.windows.nsis.installMode -cne 'currentUser') {
+            throw "[$id] Expected bundle.windows.nsis.installMode=currentUser"
+        }
+        Write-Host "[$id] NSIS currentUser"
+        Invoke-BuildStep $id $tauri @('build','--ci','--bundles','nsis','--target',$target,'--config',$bundleConfig,'--','--locked')
+    }
+    Write-Host "NSIS: $(Join-Path $work "rust/$target/release/bundle/nsis")"
+}
+if ($DryRun) { Write-Host 'Dry run only. No commands executed or files written.' }

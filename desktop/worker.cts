@@ -9,6 +9,7 @@ const { randomUUID } = require('node:crypto')
 const [pipe, root, dir, cache, legacy] = process.argv.slice(2)
 delete process.env.ELECTRON_RUN_AS_NODE
 const manifest = require(path.join(root, 'plugin.json'))
+const protocol=manifest.protocol===2?2:1
 const methods = new Map<string,Handler>()
 const clients = new Set<Socket>()
 const dialogs = new Map<string,{socket:Socket;resolve:(value:unknown)=>void;reject:(err:Error)=>void}>()
@@ -29,7 +30,7 @@ function native(socket:Socket, action:string, value:unknown) {
 }
 async function receive(socket:Socket, message:Envelope) {
   const {id, method, args=[]} = message
-  if (message.protocol !== undefined && message.protocol !== 1) return socket.destroy()
+  if (message.protocol !== undefined && message.protocol !== protocol) return socket.destroy()
   if (!method) {
     const item = dialogs.get(id)
     if (item?.socket !== socket) return
@@ -46,7 +47,7 @@ async function receive(socket:Socket, message:Envelope) {
       return
     }
     if (method === '$status') {
-      send(socket, {id,value:{clients:clients.size, busy:active>1||!!busy?.(), protocol:1}})
+      send(socket, {id,value:{clients:clients.size, busy:active>1||!!busy?.(), protocol}})
       return
     }
     if (!methods.has(method) || !manifest.methods.includes(method)) throw new Error('未授权的方法')
@@ -81,7 +82,7 @@ const server = net.createServer(socket => {
 })
 server.on('error', () => process.exit(1))
 server.listen(pipe, () => {
-  const backend = require(path.join(root, manifest.backend))
+  const backend = protocol===2 ? require(path.join(root,'v2/server.cjs')).load(root) : require(path.join(root, manifest.backend))
   ready = backend.start({dir, cache, legacy, emit, handle:(key:string, fn:Handler) => methods.set(key,fn)})
   ready.then(isBusy => { busy = isBusy }, () => {})
   setInterval(() => {
