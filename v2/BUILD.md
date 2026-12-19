@@ -78,6 +78,19 @@ cargo test --manifest-path ./harness-desk/src-tauri/Cargo.toml --locked --test w
 ```
 
 - 界面测试需要 HD 的 v2-ui 依赖和本机 Edge 或 Chrome。该测试运行真实 Go 程序，模拟原生传输。隐藏窗口测试使用 WebView2 和原生通信，数据由 Rust 固定样本提供。两组测试的验证范围互补。
-- audit 比对打包前的 Core、UI、独立工具与内置插件，核对协议、安装标识和安装范围，并输出 candidate/SHA256SUMS。调试包可将安装包目录改为实际的 target/debug/bundle/nsis。它没有解包或运行安装程序。
-- Core 工作流 v2-integration.yml 从 main 手动触发。输入 revisions 为八款产品的仓库名到已审核 40 位提交 SHA 的 JSON 映射，Core 由工作流提交锁定。使用只读权限，输出候选构建和 revisions.json，不负责发布。正式启用前需要先推送对应提交并实际验证托管 Windows 任务。
+- audit 检查四个 Cargo.lock 指向同一 Core Git 提交，比对 UI、独立工具与内置插件，核对协议、安装标识和安装范围，并输出 candidate/SHA256SUMS。调试包可将安装包目录改为实际的 target/debug/bundle/nsis。它没有解包或运行安装程序。
+- Core 工作流 v2-integration.yml 从 main 手动触发。输入 revisions 为八款产品的仓库名到已审核 40 位提交 SHA 的 JSON 映射，Core 由工作流提交锁定。使用只读权限，输出候选构建和 revisions.json，不负责发布。重构分支变更 v2/revisions.json 时也会自动构建。
 - 本轮版本为 2.0.0-beta.1。HD 候选版本可从自带目录安装三款凭据工具。远程测试索引使用 plugins/v2/beta.json，稳定版使用 plugins/v2/stable.json。不能把候选包写入 v1 索引。未注入 HD_UPDATE_PUBKEY 与 HD_UPDATE_ENDPOINT 时关闭在线宿主升级。
+
+## 预览分发
+
+1. 将四个 src-tauri/Cargo.toml 中的 harness-desktop 锁到同一个已审核、已推送的 Git 提交。更新 Cargo.lock，执行 cargo metadata --locked 验证。仓库不再依赖生成目录下的 Rust 源码。
+2. 更新 v2/revisions.json，记录八个工具的完整提交。确认 Desktop v2 candidate 的程序包验证、四个 NSIS 安装包与隔离 WebView2 测试均成功。上传的构建产物只保留七天，不能以产物存在代替工作流通过。
+3. 手动触发 Desktop v2 acceptance，指定构建 run_id，或在重构分支更新 v2/acceptance.json。安装验证在独立的托管虚拟机执行，只接受本仓库受信分支和已审核的八个提交。Windows migration baseline 单独测量固定旧版。工作集包含子进程和共享页，首次捕获顶层窗口的时间不代表页面已完成加载。
+4. 下载 desktop-v2-candidate 到空目录，保留其目录结构。先在 Core 执行 npm ci --ignore-scripts 和 npm test，再执行以下命令。输出目录必须尚不存在。
+
+```powershell
+node v2/prepare.cjs <下载目录> <输出目录> 2.0.0-beta.1 <构建使用的Core完整SHA>
+```
+
+5. 仅在安装验证通过后，用输出中各产品的中文说明、文件和 SHA256SUMS 创建对应提交的 GitHub Pre-release。标签使用 desktop-v2.0.0-beta.1，禁止标记为 Latest。发布前核对草稿附件摘要。公开下载回读后才将 beta.json 写入 HD 的 plugins/v2/ 目录。保持旧版 latest.yml、稳定索引和 npm latest 不变。

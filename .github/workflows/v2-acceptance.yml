@@ -1,0 +1,57 @@
+name: Desktop v2 acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        type: string
+        description: Successful Desktop v2 candidate run
+        required: true
+  push:
+    branches: [refactor/tauri-v2]
+    paths: [.github/workflows/v2-acceptance.yml, v2/installed.ps1, v2/acceptance.json]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  install:
+    if: github.repository == 'hongmengchen/harness-core' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/refactor/tauri-v2')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: harness-core
+          persist-credentials: false
+      - name: Download a successful official candidate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.run_id }}
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+          $id = $env:SOURCE_RUN
+          if ($env:GITHUB_EVENT_NAME -eq 'push') { $id = (Get-Content harness-core/v2/acceptance.json -Raw | ConvertFrom-Json).run }
+          if ($id -cnotmatch '^[1-9][0-9]+$') { throw 'Expected a run id' }
+          $source = gh api "repos/$repo/actions/runs/$id" | ConvertFrom-Json
+          if ($LASTEXITCODE -or $source.conclusion -ne 'success' -or
+              $source.path -ne '.github/workflows/v2-integration.yml' -or
+              $source.head_repository.full_name -ne $repo -or
+              $source.event -notin 'push','workflow_dispatch' -or
+              $source.head_branch -notin 'main','refactor/tauri-v2') { throw 'Untrusted build' }
+          gh run download $id -R $repo -n desktop-v2-candidate --dir .
+          if ($LASTEXITCODE) { throw 'Candidate download failed' }
+          $pins = Get-Content revisions.json -Raw | ConvertFrom-Json -AsHashtable
+          if ($pins['harness-core'] -cne $source.head_sha -or !(Test-Path candidate/SHA256SUMS)) { throw 'Missing provenance' }
+          if ($source.head_sha -cnotmatch '^[a-f0-9]{40}
+          foreach ($key in $expected.Keys) { if ($expected[$key] -cne $pins[$key]) { throw "Unreviewed revision for $key" } }
+      - name: Verify four installations in the disposable runner
+        shell: pwsh
+        run: ./harness-core/v2/installed.ps1 -InstallerDir ./target/v2-local/rust/x86_64-pc-windows-msvc/release/bundle/nsis
+) { throw 'Missing build commit' }
+          $url = "repos/$repo/contents/v2/revisions.json?ref=$($source.head_sha)"
+          $expected = gh api $url -H 'Accept: application/vnd.github.raw+json' | ConvertFrom-Json -AsHashtable
+          if ($LASTEXITCODE -or $expected.Count -ne 8 -or $pins.Count -ne 9) { throw 'Missing pinned revisions' }
+          foreach ($key in $expected.Keys) { if ($expected[$key] -cne $pins[$key]) { throw "Unreviewed revision for $key" } }
+      - name: Verify four installations in the disposable runner
+        shell: pwsh
+        run: ./harness-core/v2/installed.ps1 -InstallerDir ./target/v2-local/rust/x86_64-pc-windows-msvc/release/bundle/nsis
