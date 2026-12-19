@@ -42,6 +42,8 @@ assert.equal(apps.size,4)
 const identifiers=new Set(),revisions=new Set()
 for(const id of apps){
  const config=read(path.join(root,id,'src-tauri/tauri.conf.json'))
+ assert.equal(typeof config.plugins?.updater?.pubkey,'string','Tauri requires an updater config even when online updates are disabled')
+ assert.deepEqual(config.plugins.updater.endpoints,[])
  assert.equal(config.bundle.windows.nsis.installMode,'currentUser')
  assert.ok(config.identifier.includes('.v2.'))
  identifiers.add(config.identifier)
