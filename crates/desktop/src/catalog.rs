@@ -113,7 +113,8 @@ pub fn stage(s: &Store, x: &Value, bytes: Vec<u8>) -> R<String> {
     }
     for i in 0..zip.len() {
         let entry = zip.by_index(i).map_err(err)?;
-        let name = entry.name().trim_end_matches('/');
+        let raw_name = entry.name().map_err(err)?;
+        let name = raw_name.trim_end_matches('/');
         if !safe(name) || !names.insert(name.to_lowercase()) || entry.is_symlink() {
             return Err("包内路径无效".into());
         }

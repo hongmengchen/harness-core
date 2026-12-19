@@ -51,6 +51,7 @@ function Set-BuildEnvironment([Diagnostics.ProcessStartInfo] $Info) {
     $vars['CI'] = 'true'
     $vars['CARGO_PROFILE_RELEASE_LTO'] = 'false'
     $vars['CARGO_PROFILE_RELEASE_CODEGEN_UNITS'] = '8'
+    $vars['CARGO_NET_GIT_FETCH_WITH_CLI'] = 'true'
     $vars['CARGO_NET_RETRY'] = '4'
     $vars['CARGO_PROFILE_RELEASE_DEBUG'] = '0'
     $vars['HMCK_CANDIDATE'] = $candidate

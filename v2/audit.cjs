@@ -39,17 +39,21 @@ for(const entry of catalog){
  }else assert.equal(digest(fs.readFileSync(path.join(stage(desk),'packages',id+'-plugin.zip'))),entry.sha256)
 }
 assert.equal(apps.size,4)
-const identifiers=new Set()
+const identifiers=new Set(),revisions=new Set()
 for(const id of apps){
  const config=read(path.join(root,id,'src-tauri/tauri.conf.json'))
  assert.equal(config.bundle.windows.nsis.installMode,'currentUser')
  assert.ok(config.identifier.includes('.v2.'))
  identifiers.add(config.identifier)
  assert.equal(config.version,id===desk?read(path.join(root,id,'v2-ui/package.json')).version:read(path.join(root,id,'v2/plugin.json')).version)
- compare(path.join(root,'harness-core/crates/desktop/src'),path.join(root,id,'src-tauri/generated/core/src'))
+ const lock=fs.readFileSync(path.join(root,id,'src-tauri/Cargo.lock'),'utf8')
+ const pin=/name = "harness-desktop"\s+version = "[^"]+"\s+source = "git\+https:\/\/github.com\/hongmengchen\/harness-core\.git\?rev=([a-f0-9]{40})#\1"/.exec(lock)
+ assert(pin,'Core must be pinned to an immutable revision')
+ revisions.add(pin[1])
  const f=path.resolve(process.argv[2],config.productName+'_'+config.version+'_x64-setup.exe')
  assert.equal(record(f).subarray(0,2).toString(),'MZ')
 }
 assert.equal(identifiers.size,4)
+assert.equal(revisions.size,1,'Expected four distinct application identities and one Core revision')
 fs.writeFileSync(path.join(candidate,'SHA256SUMS'),hashes.sort().join('\n')+'\n')
 console.log('Validated staging trees and hashed',hashes.length,'candidate files')

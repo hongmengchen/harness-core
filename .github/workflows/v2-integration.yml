@@ -2,7 +2,7 @@ name: Desktop v2 candidate
 on:
   push:
     branches: [refactor/tauri-v2]
-    paths: [v2/build.ps1, v2/pack.cjs, v2/revisions.json, v2/audit.cjs, v2/verify.test.cjs, desktop/**, crates/desktop/**, .github/workflows/v2-integration.yml]
+    paths: [v2/revisions.json]
   workflow_dispatch:
     inputs:
       revisions:

@@ -34,7 +34,6 @@ function cp(src,dst){fs.mkdirSync(path.dirname(dst),{recursive:true});fs.cpSync(
 function stage(id){
  clean('src-tauri/generated')
  const gen='src-tauri/generated'
- for(const f of ['Cargo.toml','src'])cp(path.join(core,'crates/desktop',f),path.join(gen,'core',f))
  const res=path.join(gen,'resources')
  fs.mkdirSync(res,{recursive:true})
  if(id!=='skill-stats'){
