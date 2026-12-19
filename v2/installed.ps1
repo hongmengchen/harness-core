@@ -41,6 +41,7 @@ function Assert-HostedRunner {
 
 Assert-HostedRunner
 . "$PSScriptRoot/window-probe.ps1"
+. "$PSScriptRoot/rendered.ps1"
 
 function Assert-PlainPath([string] $Path) {
     if ($Path -notmatch '^[A-Za-z]:\\' -or $Path.Substring(2).Contains(':')) { throw 'Expected a local path.' }
@@ -193,9 +194,8 @@ function Start-IsolatedProcess([string] $File, [string] $Arguments, [string] $Wo
     $vars['KUBECONFIG'] = Join-Path $Work 'home/.kube/config'
     $vars['HMCK_DISABLE_STATS_INDEX'] = '1'
     if ($Arguments -eq '') {
-        # Loopback only, unique profile and port. Never ship these flags in the app.
-        $vars['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$script:ProbePort"
-        $vars['WEBVIEW2_USER_DATA_FOLDER'] = Join-Path $Work "webview-$script:ProbePort"
+        $vars['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = '--force-renderer-accessibility'
+        $vars['WEBVIEW2_USER_DATA_FOLDER'] = Join-Path $Work ('webview-' + [guid]::NewGuid().ToString('N'))
         $vars['RUST_BACKTRACE'] = '1'
         $info.RedirectStandardError = $true
         $info.StandardErrorEncoding = [Text.Encoding]::UTF8
@@ -287,9 +287,6 @@ function Get-TestProcessTree([int] $RootId, [object[]] $Snapshot) {
 function Test-AppProcess($Product, [string] $Main, [string] $Work, [hashtable] $Metrics) {
     $id = $Product.Id
     $observed = @{}
-    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
-    $listener.Start()
-    try { $script:ProbePort = $listener.LocalEndpoint.Port } finally { $listener.Stop() }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $app = Start-IsolatedProcess $Main '' $Work
     $stderr = $app.StandardError.ReadToEndAsync()
@@ -331,10 +328,7 @@ function Test-AppProcess($Product, [string] $Main, [string] $Work, [hashtable] $
             throw 'Installed image and live WebView2 did not remain healthy for five seconds.'
         }
         Write-Host "[$id] running PID=$($app.Id) WebView2=$($web[0].ProcessId) children=$($children.Count)"
-        if (!(Get-NetTCPConnection -State Listen -LocalAddress '127.0.0.1' -LocalPort $script:ProbePort |
-            Where-Object { $observed.ContainsKey([uint32]$_.OwningProcess) })) { throw 'Missing test browser in app process tree.' }
-        node "$PSScriptRoot/rendered.mjs" $id $script:ProbePort
-        if ($LASTEXITCODE) { throw "Installed UI did not render for $id." }
+        Assert-RenderedControls $app.Id $id
         # CloseMainWindow may be unavailable for hidden windows. HD intercepts
         # close to hide in the tray. Never infer process exit from window state.
         $requested = $app.CloseMainWindow()
