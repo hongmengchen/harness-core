@@ -284,6 +284,33 @@ function Get-TestProcessTree([int] $RootId, [object[]] $Snapshot) {
     $tree.Values
 }
 
+function Assert-Worker([string]$Id,[string]$Work,[string]$Version) {
+    $roots = @((Join-Path ([Environment]::GetFolderPath('UserProfile')) '.config/hmck/v2'),(Join-Path $Work 'home/.config/hmck/v2'))
+    $ends = @($roots | ForEach-Object {Join-Path $_ "$Id/runtime/endpoint"} | Where-Object {Test-Path -LiteralPath $_})
+    if ($ends.Count -ne 1) {throw "Expected one local endpoint for $Id"}
+    $key = [IO.File]::ReadAllText($ends[0])
+    if ($key -cnotmatch '^[a-f0-9-]{36}$') {throw 'Invalid endpoint'}
+    $pipe=[IO.Pipes.NamedPipeClientStream]::new('.', "hmck-$key", [IO.Pipes.PipeDirection]::InOut,[IO.Pipes.PipeOptions]::Asynchronous)
+    try {
+        $pipe.Connect(3000)
+        $reader=[IO.StreamReader]::new($pipe)
+        $writer=[IO.StreamWriter]::new($pipe,[Text.UTF8Encoding]::new($false))
+        foreach($method in '$hello','$status') {
+            $writer.WriteLine((@{id=$method;method=$method;protocol=2;args=@()}|ConvertTo-Json -Compress))
+            $writer.Flush()
+            do {
+                $line=$reader.ReadLineAsync()
+                if (!$line.Wait(5000) -or !$line.Result) {throw "Timeout on $Id"}
+                $reply=$line.Result|ConvertFrom-Json -AsHashtable
+            } while ($reply['id'] -ne $method)
+            if ($reply['error']) {throw "Worker rejected $method"}
+            if ($method -eq '$hello' -and $reply.value -ne $Version) {throw "Wrong version for $Id"}
+            if ($method -eq '$status' -and ($reply.value.clients -ne 2 -or $reply.value.protocol -ne 2)) {throw "Shared client missing for $Id"}
+        }
+        Write-Host "[$Id] PASS shared worker version, protocol and two clients"
+    } finally { $pipe.Dispose() }
+}
+
 function Test-AppProcess($Product, [string] $Main, [string] $Work, [hashtable] $Metrics) {
     $id = $Product.Id
     $observed = @{}
@@ -329,6 +356,10 @@ function Test-AppProcess($Product, [string] $Main, [string] $Work, [hashtable] $
         }
         Write-Host "[$id] running PID=$($app.Id) WebView2=$($web[0].ProcessId) children=$($children.Count)"
         Assert-RenderedControls $app.Id $id
+        $workers = @(if ($id -eq 'harness-desk') { 'git-branch-manager'; 'harness-sessions' } elseif ($id -ne 'skill-stats') { $id })
+        $nodeCount=@($tree | Where-Object Name -eq 'node.exe').Count
+        if ($nodeCount -ne $workers.Count) { throw "Expected one Node per shared worker, observed $nodeCount" }
+        foreach ($worker in $workers) { Assert-Worker $worker $Work $Product.Version }
         # CloseMainWindow may be unavailable for hidden windows. HD intercepts
         # close to hide in the tray. Never infer process exit from window state.
         $requested = $app.CloseMainWindow()
