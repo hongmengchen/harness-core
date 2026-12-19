@@ -1,0 +1,12 @@
+# Harness Core
+
+Shared source for the Harness desktop and terminal tools. MIT.
+
+* Desktop apps install this repository at a pinned Git revision as a build dependency. Run `node node_modules/@hongmengchen/harness-core/build.cjs` from the app to compile strict TypeScript into standalone CommonJS files. No install hooks, network fetches or global TypeScript are needed during compilation. The host provides Cordis and semver.
+* Go tools import `github.com/hongmengchen/harness-core/terminal` for manifest v1, host hints and credential status. The npmrelease package verifies the registry, archive digest and platform executable. No account or credential storage is shared.
+* Keep user-facing code, authentication providers and storage in their own applications. Never retry an operation after sending it to a worker. Only the handshake may be retried.
+
+## Development
+
+Node 24, Go 1.24.3 or later. Run `npm ci --ignore-scripts`, `npm test`, and `go test ./...`.
+Release immutable revisions. Update consumer lockfiles together with tests of their standalone, plugin and terminal entry points.

@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node16",
+    "strict": true,
+    "skipLibCheck": true,
+    "rootDir": "desktop",
+    "outDir": "dist",
+    "types": [
+      "node"
+    ],
+    "noEmitOnError": true
+  },
+  "include": [
+    "desktop/**/*.cts"
+  ]
+}

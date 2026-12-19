@@ -1,0 +1,23 @@
+{
+  "name": "@hongmengchen/harness-core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Build-time desktop runtime and typed bridge for Harness tools",
+  "files": [
+    "desktop",
+    "tsconfig.json",
+    "LICENSE",
+    "build.cjs"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.cjs"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3",
+    "cordis": "4.0.0-rc.15",
+    "semver": "7.8.6"
+  }
+}
