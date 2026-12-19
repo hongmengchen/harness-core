@@ -2,7 +2,7 @@ name: Desktop v2 candidate
 on:
   push:
     branches: [refactor/tauri-v2]
-    paths: [v2/**, desktop/**, crates/desktop/**, .github/workflows/v2-integration.yml]
+    paths: [v2/build.ps1, v2/pack.cjs, v2/revisions.json, v2/audit.cjs, v2/verify.test.cjs, desktop/**, crates/desktop/**, .github/workflows/v2-integration.yml]
   workflow_dispatch:
     inputs:
       revisions:
@@ -43,6 +43,7 @@ jobs:
           $pins = ConvertFrom-Json -AsHashtable $env:REVISIONS
           $ids = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token'
           if ($pins.Count -ne $ids.Count) { throw 'Expected eight pinned revisions' }
+          git config --global core.longpaths true
           foreach ($id in $ids) {
             $rev = $pins[$id]
             if ($rev -isnot [string] -or $rev -cnotmatch '^[0-9a-f]{40}$') { throw "Invalid SHA for $id" }
@@ -58,13 +59,8 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           if ($LASTEXITCODE) { throw 'Missing WASM target' }
-          git config --global core.longpaths true
           ./harness-core/v2/build.ps1 -Bootstrap -RustBin (Split-Path (rustup which cargo))
           node harness-core/v2/audit.cjs target/v2-local/rust/x86_64-pc-windows-msvc/release/bundle/nsis
-      - name: Exercise WebView2 with an isolated profile
-        run: |
-          $env:CARGO_PROFILE_DEV_DEBUG = '0'
-          cargo test --manifest-path harness-desk/src-tauri/Cargo.toml --locked --test webview -- --ignored --nocapture
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-v2-candidate
@@ -77,3 +73,11 @@ jobs:
             target/v2-local/rust/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 7
+      - name: Exercise WebView2 with an isolated profile
+        run: |
+          $env:CARGO_HOME=(Resolve-Path target/v2-local/cargo).Path
+          $env:CARGO_TARGET_DIR=(Resolve-Path target/v2-local/rust).Path
+          $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS='8'
+          $env:CARGO_PROFILE_RELEASE_LTO='false'
+          $env:CARGO_PROFILE_RELEASE_DEBUG='0'
+          cargo test --release --target x86_64-pc-windows-msvc --manifest-path harness-desk/src-tauri/Cargo.toml --locked --test webview -- --ignored --nocapture

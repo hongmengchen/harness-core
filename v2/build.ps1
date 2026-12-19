@@ -65,7 +65,9 @@ function Set-BuildEnvironment([Diagnostics.ProcessStartInfo] $Info) {
     $vars['GIT_CONFIG_GLOBAL'] = Join-Path $work 'home/.gitconfig'
     $vars['GIT_TERMINAL_PROMPT'] = '0'
     # Both desktop npm lockfiles pin a public GitHub dependency via git+ssh.
-    $vars['GIT_CONFIG_COUNT'] = '2'
+    $vars['GIT_CONFIG_COUNT'] = '3'
+    $vars['GIT_CONFIG_KEY_2'] = 'core.longpaths'
+    $vars['GIT_CONFIG_VALUE_2'] = 'true'
     $vars['GIT_CONFIG_KEY_0'] = 'url.https://github.com/.insteadOf'
     $vars['GIT_CONFIG_VALUE_0'] = 'ssh://git@github.com/'
     $vars['GIT_CONFIG_KEY_1'] = 'url.https://github.com/.insteadOf'
@@ -92,7 +94,7 @@ function Invoke-BuildStep([string] $Directory, [string] $Tool, [string[]] $Argum
         $info.Environment['H2_CONFIG'] = $bundleConfig
         $tokens = foreach ($arg in $Arguments) {
             if ($arg -eq $bundleConfig) { '"%H2_CONFIG%"' }
-            elseif ($arg -match '^[a-zA-Z0-9._=-]+$') { $arg }
+            elseif ($arg -eq 'build:index' -or $arg -match '^[a-zA-Z0-9._=-]+$') { $arg }
             else { throw "Invalid batch argument: $arg" }
         }
         $info.Arguments = '/d /v:off /s /c ""%H2_COMMAND%" ' + ($tokens -join ' ') + '"'
@@ -100,9 +102,15 @@ function Invoke-BuildStep([string] $Directory, [string] $Tool, [string[]] $Argum
         $info.FileName = $executable
         foreach ($arg in $Arguments) { $info.ArgumentList.Add($arg) }
     }
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
     $process = [Diagnostics.Process]::Start($info)
     try {
+        $outTask = $process.StandardOutput.BaseStream.CopyToAsync([Console]::OpenStandardOutput())
+        $errTask = $process.StandardError.BaseStream.CopyToAsync([Console]::OpenStandardError())
         $process.WaitForExit()
+        $outTask.GetAwaiter().GetResult()
+        $errTask.GetAwaiter().GetResult()
         if ($process.ExitCode -ne 0) { throw "[$Directory] $Tool failed (exit $($process.ExitCode))" }
     } finally {
         $process.Dispose()
