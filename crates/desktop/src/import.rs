@@ -134,6 +134,7 @@ fn hash_name(s: &str) -> bool {
 enum Kind {
     Desktop,
     Settings(&'static str),
+    Owned,
     Links,
     Session,
     Markdown,
@@ -146,6 +147,7 @@ impl Kind {
             Self::Image => 8 * MIB,
             Self::Markdown => MIB,
             Self::Session => 65536,
+            Self::Owned => 4096,
             _ => 4 * MIB,
         }
     }
@@ -219,6 +221,13 @@ fn plan(store: &Store, id: &'static str) -> R<Vec<Item>> {
             old.join("settings.json"),
             "settings.json".into(),
             Kind::Settings(id),
+        )?;
+    }
+    if id == STATS {
+        add(
+            old.join("owned-repository.json"),
+            "owned-repository.json".into(),
+            Kind::Owned,
         )?;
     }
     if id == SESSIONS {
@@ -413,6 +422,26 @@ fn settings(kind: Kind, v: &Value) -> R<Value> {
                 }
             }
             Ok(out)
+        }
+        Kind::Owned => {
+            let repo = v["Repository"].as_str().ok_or("技能仓库绑定无效")?;
+            let (owner, name) = repo.split_once('/').ok_or("技能仓库格式无效")?;
+            if !(1..=39).contains(&owner.len())
+                || !(1..=100).contains(&name.len())
+                || owner.starts_with('-')
+                || owner.ends_with('-')
+                || !owner
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+                || name.ends_with('.')
+                || name.contains("..")
+            {
+                return Err("请重新绑定技能仓库".into());
+            }
+            Ok(json!({"Repository":repo}))
         }
         Kind::Settings(STATS) => {
             let mut out = json!({"Theme":theme(v.get("Theme").unwrap_or(&v["theme"]))});
@@ -661,6 +690,24 @@ mod tests {
         put(&s.settings_path(), b"mine");
         apply(&s, vec![DESK.into()]).unwrap();
         assert_eq!(fs::read(s.settings_path()).unwrap(), b"mine");
+    }
+
+    #[test]
+    fn owned_repo_is_allowlisted_and_never_replaced() {
+        let (_tmp, s) = fixture();
+        let file = "skill-stats/owned-repository.json";
+        put(&old(&s, file), r#"{"Repository":"../bad"}"#);
+        assert!(apply(&s, vec![STATS.into()]).is_err());
+        put(
+            &old(&s, file),
+            r#"{"Repository":"owner/repo","private":"ignored"}"#,
+        );
+        apply(&s, vec![STATS.into()]).unwrap();
+        assert_eq!(
+            value(&s.data.join(file)),
+            json!({"Repository":"owner/repo"})
+        );
+        assert!(preview(&s).unwrap().is_empty());
     }
 
     #[test]

@@ -157,7 +157,20 @@ pub fn setup(app: &AppHandle, product: &'static str) -> tauri::Result<()> {
  let app=app.clone();
  tauri::async_runtime::spawn(async move{
  use tauri_plugin_dialog::DialogExt;
- let result=if id=="update"{hd_update(w).await}else{
+ let result=if id=="update"{hd_update(w).await}else if product=="git-branch-manager" {
+     let a=app.clone();
+     let s=app.state::<Host>().store.clone();
+     let confirmed=tauri::async_runtime::spawn_blocking(move||->R<bool>{
+         let count=import::git_rows(&s)?.len();
+         if count==0{return Err("没有需要补充的仓库。".into())}
+         let yes=native::action(&a,"confirm",json!({"title":"导入关注仓库","message":format!("补充 {count} 个仓库？保留已有设置，新增项关闭同步和清理。"),"buttons":["取消","导入"]}))?;
+         Ok(yes["response"]==1)
+     }).await.map_err(err).and_then(|v|v);
+     match confirmed {
+         Ok(true)=>hd_import(w,app.state::<Host>(),vec![product.to_string()]).await,
+         Ok(false)=>Ok("已取消".into()),Err(e)=>Err(e)
+     }
+ }else{
  let s=app.state::<Host>().store.clone();
  let a=app.clone();
  tauri::async_runtime::spawn_blocking(move||->R<String>{
