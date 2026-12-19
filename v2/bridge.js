@@ -37,6 +37,10 @@
   })
   else native.event.listen('hd-plugin',e=>emit(e.payload.event,e.payload.value))
   window.desk=Object.freeze({
+    ...(!embedded?{
+      previewImport:()=>native.core.invoke('hd_import_preview'),
+      importLegacy:ids=>native.core.invoke('hd_import',{ids}),
+    }:{}),
     invoke:(method,...args)=>request('call',{method,args}),
     ...(embedded?{linked:(action,data)=>request('route',{kind:'linked.'+action,data}),route:(kind,data)=>request('route',{kind,data})}:{}),
     on(event,handler){

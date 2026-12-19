@@ -1,6 +1,6 @@
 //! Explicit v1 -> v2 import. Both roots come from Store, never from the UI.
 //! One selectable row per product. Count files, not bytes or user records.
-//! Preview only walks metadata. Apply re-plans the selection, stages validated
+//! Git preview compares paths. Other previews only walk metadata. Apply re-plans the selection, stages validated
 //! files, then publishes without replacement. No plugin or sync code runs here.
 
 use crate::manifest::{err, DESK, R};
@@ -26,7 +26,7 @@ const PRODUCTS: [(&str, &str); 4] = [
 ];
 const MIB: u64 = 1024 * 1024;
 
-fn allowed(store: &Store, id: &str) -> bool {
+pub fn allowed(store: &Store, id: &str) -> bool {
     (store.product == DESK || store.product == id) && PRODUCTS.iter().any(|(k, _)| *k == id)
 }
 
@@ -261,10 +261,58 @@ fn plan(store: &Store, id: &'static str) -> R<Vec<Item>> {
     Ok(files)
 }
 
+// The v2 worker writes an empty settings file on first launch. Plan Git by
+// repository identity, independently of the no-clobber file importer.
+pub fn git_rows(store: &Store) -> R<Vec<Value>> {
+    if !allowed(store, GIT) {
+        return Err("不能从此工具导入 Git 仓库".into());
+    }
+    let file = Path::new(GIT).join("settings.json");
+    let source = legacy_root(store)?.join(&file);
+    if inspect(&source, false)?.is_none() {
+        return Ok(vec![]);
+    }
+    let read_json = |path: &Path| -> R<Value> {
+        serde_json::from_slice(&read_checked(path, 4 * MIB)?)
+            .map_err(|_| "分支设置 JSON 无效，请核对备份".into())
+    };
+    let key = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let mut known = BTreeSet::new();
+    let current = store.data.join(&file);
+    if inspect(&current, false)?.is_some() {
+        let value = read_json(&current)?;
+        let rows = value["repos"].as_array().ok_or("新版仓库列表格式无效")?;
+        for row in rows {
+            known.insert(key(row["path"].as_str().ok_or("新版仓库路径无效")?));
+        }
+    }
+    let old = settings(Kind::Settings(GIT), &read_json(&source)?)?;
+    Ok(old["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| known.insert(key(row["path"].as_str().unwrap())))
+        .cloned()
+        .collect())
+}
+
 pub fn preview(store: &Store) -> R<Vec<Value>> {
     let mut rows = Vec::new();
     for (id, name) in PRODUCTS {
         if allowed(store, id) {
+            if id == GIT {
+                let repos = match git_rows(store) {
+                    Ok(rows) => rows,
+                    Err(reason) => {
+                        rows.push(json!({"id":id,"name":reason,"count":0}));
+                        continue;
+                    }
+                };
+                if !repos.is_empty() {
+                    rows.push(json!({"id":id,"name":name,"count":repos.len(),"unit":"个仓库","paths":repos.iter().map(|r|&r["path"]).collect::<Vec<_>>()}));
+                }
+                continue;
+            }
             let count = plan(store, id)?.len();
             if count > 0 {
                 rows.push(json!({"id":id, "name":name, "count":count}));
@@ -341,8 +389,11 @@ fn settings(kind: Kind, v: &Value) -> R<Value> {
                     .as_u64()
                     .filter(|n| (1..=1440).contains(n))
                     .unwrap_or(15);
-                repos.push(json!({"path":path, "branch":branch, "minutes":minutes,
-                    "enabled":false, "cleanupEnabled":false}));
+                let mut item = json!({"path":path,"branch":branch,"minutes":minutes,"enabled":false,"cleanupEnabled":false});
+                if let Some(logo) = local_path(&row["logoPath"]) {
+                    item["logoPath"] = json!(logo);
+                }
+                repos.push(item);
             }
             Ok(json!({"repos":repos, "updates":{"autoDownload":false, "autoInstall":false}}))
         }
@@ -584,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn preview_is_metadata_only_and_selection_is_explicit() {
+    fn broken_git_data_does_not_block_other_imports() {
         let (_tmp, s) = fixture();
         assert!(preview(&s).unwrap().is_empty());
         let src = old(&s, "harness-desk/settings.json");
@@ -610,6 +661,34 @@ mod tests {
         put(&s.settings_path(), b"mine");
         apply(&s, vec![DESK.into()]).unwrap();
         assert_eq!(fs::read(s.settings_path()).unwrap(), b"mine");
+    }
+
+    #[test]
+    fn git_rows_include_missing_even_after_worker_initialization() {
+        let (_tmp, s) = fixture();
+        let f = "git-branch-manager/settings.json";
+        put(
+            &old(&s, f),
+            r#"{"repos":[{"path":"C:/a","enabled":true},{"path":"C:/b","branch":"dev","minutes":5,"logoPath":"C:/logos/b.png","cleanupEnabled":true},{"path":"c:/B/"}]}"#,
+        );
+        put(&s.data.join(f), r#"{"repos":[]}"#);
+        assert_eq!(preview(&s).unwrap()[0]["count"], 2);
+        put(
+            &s.data.join(f),
+            r#"{"repos":[{"path":"c:/A","branch":"other"}]}"#,
+        );
+        let rows = git_rows(&s).unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                json!({"path":"C:/b","branch":"dev","minutes":5,"logoPath":"C:/logos/b.png","enabled":false,"cleanupEnabled":false})
+            ]
+        );
+        put(
+            &s.data.join(f),
+            r#"{"repos":[{"path":"C:/a"},{"path":"C:/b"}]}"#,
+        );
+        assert!(preview(&s).unwrap().is_empty());
     }
 
     #[test]

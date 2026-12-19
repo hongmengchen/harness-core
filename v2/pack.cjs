@@ -51,7 +51,7 @@ function build(id,dir){
  fs.mkdirSync(pkg)
  const copy=(src,name=src)=>cp(src,path.join(pkg,name))
  if(tokens.includes(id)||id==='skill-stats'){
-  const args=id==='skill-stats'?['-tags','plugin']:['-ldflags','-s -w -X main.version='+m.version]
+  const args=id==='skill-stats'?['-tags','plugin','-ldflags','-s -w']:['-ldflags','-s -w -X main.version='+m.version]
   const binary=id==='skill-stats'?'stats-worker.exe':id+'.exe'
   execFileSync('go',['build','-trimpath',...args,'-o',path.join(pkg,binary),'.'],{stdio:'inherit',windowsHide:true,env:{...process.env,GOWORK:'off',GOOS:'windows',GOARCH:'amd64'}})
   if(id==='skill-stats'){

@@ -78,6 +78,7 @@ jobs:
           $env:CARGO_HOME=(Resolve-Path target/v2-local/cargo).Path
           $env:CARGO_TARGET_DIR=(Resolve-Path target/v2-local/rust).Path
           $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS='8'
+          $env:CARGO_PROFILE_RELEASE_OPT_LEVEL='s'
           $env:CARGO_PROFILE_RELEASE_LTO='false'
           $env:CARGO_PROFILE_RELEASE_DEBUG='0'
           $env:CARGO_NET_GIT_FETCH_WITH_CLI='true'

@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-pub const VERSION: &str = "2.0.0-beta.1";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DESK: &str = "harness-desk";
 pub const BUILTINS: [&str; 3] = ["git-branch-manager", "harness-sessions", "skill-stats"];
 pub const TOKENS: [&str; 3] = ["argo-token", "kube-token", "npm-token"];

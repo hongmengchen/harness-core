@@ -13,13 +13,13 @@ use std::{
 };
 use tauri::Emitter;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{ChildStdin, Command},
+    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
+    process::{Child, Command},
     sync::{oneshot, Mutex as AsyncMutex},
 };
 type Reply = oneshot::Sender<R<Value>>;
 type Pending = Arc<Mutex<HashMap<String, Reply>>>;
-type Writer = Arc<AsyncMutex<ChildStdin>>;
+type Writer = Arc<AsyncMutex<Box<dyn AsyncWrite + Send + Unpin>>>;
 static NEXT: AtomicU64 = AtomicU64::new(1);
 async fn write(out: &Writer, message: &Value) -> R<()> {
     let mut data = serde_json::to_vec(message).map_err(err)?;
@@ -62,6 +62,84 @@ pub fn restrict(cmd: &mut Command) {
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
 }
+// Connect directly to the user worker used by CLI clients. Never kill a shared
+// worker when a single desktop disconnects. Its last-client grace period applies.
+#[cfg(windows)]
+fn endpoint(dir: &Path) -> R<String> {
+    use std::{fs, io::Write};
+    fs::create_dir_all(dir).map_err(err)?;
+    let key = dir.join("endpoint");
+    if !key.exists() {
+        let mut f = tempfile::NamedTempFile::new_in(dir).map_err(err)?;
+        write!(f, "{}", uuid::Uuid::new_v4()).map_err(err)?;
+        if let Err(e) = f.persist_noclobber(&key) {
+            if e.error.kind() != std::io::ErrorKind::AlreadyExists {
+                return Err(err(e.error));
+            }
+        }
+    }
+    let token = fs::read_to_string(key).map_err(err)?;
+    if token.len() != 36 || !token.bytes().all(|x| x.is_ascii_hexdigit() || x == b'-') {
+        return Err("后台服务标识无效".into());
+    }
+    Ok(format!(r"\\.\pipe\hmck-{token}"))
+}
+
+#[cfg(windows)]
+async fn shared(
+    root: &Path,
+    config: &Path,
+    runtime: &Path,
+    id: &str,
+) -> R<tokio::net::windows::named_pipe::NamedPipeClient> {
+    use tokio::net::windows::named_pipe::ClientOptions;
+    let dir = config.join(id);
+    let cache = dir.join("runtime");
+    let pipe = endpoint(&cache)?;
+    for attempt in 0..60 {
+        match ClientOptions::new().open(&pipe) {
+            Ok(client) => return Ok(client),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if attempt == 0 {
+                    let mut cmd = Command::new(file(runtime, "node.exe")?);
+                    restrict(&mut cmd);
+                    let mut child = cmd
+                        .current_dir(root)
+                        .arg(file(root, "runtime/worker.cjs")?)
+                        .arg(&pipe)
+                        .arg(root)
+                        .arg(&dir)
+                        .arg(&cache)
+                        .arg(dir.join("no-legacy/settings.json"))
+                        .env("HMCK_V2_ROOT", config)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn()
+                        .map_err(err)?;
+                    tauri::async_runtime::spawn(async move {
+                        let _ = child.wait().await;
+                    });
+                }
+            }
+            Err(e) if e.raw_os_error() == Some(231) => (), // ERROR_PIPE_BUSY
+            Err(e) => return Err(err(e)),
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Err("无法连接后台服务，请重试".into())
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn shared_endpoint_is_stable_and_rejects_paths() {
+    let home = tempfile::tempdir().unwrap();
+    let name = endpoint(home.path()).unwrap();
+    assert_eq!(name, endpoint(home.path()).unwrap());
+    std::fs::write(home.path().join("endpoint"), "../bad").unwrap();
+    assert!(endpoint(home.path()).is_err());
+}
+
 impl Client {
     pub fn alive(&self) -> bool {
         self.alive.load(Ordering::Acquire)
@@ -77,6 +155,25 @@ impl Client {
         m: &Manifest,
     ) -> R<Arc<Self>> {
         let entry = m.entries.service.as_ref().ok_or("插件没有后台入口")?;
+        #[cfg(windows)]
+        if matches!(m.id.as_str(), "git-branch-manager" | "harness-sessions")
+            && entry.runtime == "node"
+            && entry.file == "v2/service.cjs"
+        {
+            for retry in 0..=2 {
+                let stream = shared(root, config, runtime, &m.id).await?;
+                let (reader, writer) = tokio::io::split(stream);
+                let client = Self::attach(app.clone(), m, reader, Box::new(writer), None);
+                match client.call("$hello", vec![]).await {
+                    Ok(version) if version == m.version => return Ok(client),
+                    Ok(_) => return Err("另一窗口正在使用不同版本，请退出该工具后重试".into()),
+                    Err(_) if retry < 2 && !client.alive() => {
+                        tokio::time::sleep(Duration::from_millis(100)).await
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
         let (exe, args) = executable(root, runtime, entry)?;
         let mut cmd = Command::new(exe);
         restrict(&mut cmd);
@@ -90,8 +187,23 @@ impl Client {
             .kill_on_drop(true)
             .spawn()
             .map_err(err)?;
-        let stdin = Arc::new(AsyncMutex::new(child.stdin.take().unwrap()));
-        let stdout = child.stdout.take().unwrap();
+        let out = child.stdout.take().unwrap();
+        let input = child.stdin.take().unwrap();
+        let client = Self::attach(app, m, out, Box::new(input), Some(child));
+        let hello = client.call("$hello", vec![]).await?;
+        if hello["protocol"] != 2 || hello["id"] != m.id {
+            return Err("后台服务身份或协议错误".into());
+        }
+        Ok(client)
+    }
+    fn attach(
+        app: tauri::AppHandle,
+        m: &Manifest,
+        stdout: impl AsyncRead + Send + Unpin + 'static,
+        input: Box<dyn AsyncWrite + Send + Unpin>,
+        child: Option<Child>,
+    ) -> Arc<Self> {
+        let stdin = Arc::new(AsyncMutex::new(input));
         let mut reader = BufReader::new(stdout).lines();
         let pending: Pending = Default::default();
         let alive = Arc::new(AtomicBool::new(true));
@@ -150,13 +262,11 @@ impl Client {
             for (_, job) in pending.lock().unwrap().drain() {
                 let _ = job.send(Err("服务已退出，请复核操作状态".into()));
             }
-            let _ = child.kill().await;
+            if let Some(mut child) = child {
+                let _ = child.kill().await;
+            }
         });
-        let hello = client.call("$hello", vec![]).await?;
-        if hello["protocol"] != 2 || hello["id"] != m.id {
-            return Err("后台服务身份或协议错误".into());
-        }
-        Ok(client)
+        client
     }
     pub async fn call(&self, method: &str, args: Vec<Value>) -> R<Value> {
         if !self.alive() {

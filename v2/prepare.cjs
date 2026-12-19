@@ -5,14 +5,14 @@ const path = require('node:path')
 const assert = require('node:assert/strict')
 const { digest, unpack } = require('./pack.cjs')
 const products = {
-  'harness-terminal': ['Harness Terminal', '保留 hmck 命令，改进分栏、子进程回收和无副作用的版本查询。'],
-  'argo-token': ['Argo Token', '加入 HD 2 的工具启动与后台健康检查，保存失败时恢复原配置。'],
-  'kube-token': ['Kube Token', '按所选用户和集群验证凭据，加入 HD 2 的工具启动与后台健康检查。'],
-  'npm-token': ['npm Token', '更新前核对条目身份，遇到并发修改中止写入。支持 HD 2 后台健康检查。'],
-  'skill-stats': ['Skill Stats', '桌面版通过 Tauri 调用 Go 统计服务。改进增量缓存、取消扫描和路径去重。'],
-  'harness-sessions': ['Harness Sessions', '桌面版与插件复用会话界面，改进会话树定位、跨轮次提醒去重与 Hook 共存。'],
-  'git-branch-manager': ['Git Branch Manager', '批量比较分支，改进同一仓库多工作树的同步互斥，停止调度时撤销待执行任务。'],
-  'harness-desk': ['Harness Desk', '采用 Tauri 2、Rust 和 TypeScript。内置分支、会话和技能统计，三款凭据工具可按需安装。支持终端、砚青提醒和插件版本管理。']
+  'harness-terminal': ['Harness Terminal', '工具状态并发刷新，逐步加载更新说明，避免旧结果覆盖新结果。'],
+  'argo-token': ['Argo Token', '限制可选版本查询等待时间，拒绝重定向和异常响应。'],
+  'kube-token': ['Kube Token', '后台探测设置总时限，取消时释放连接，识别不完整响应。'],
+  'npm-token': ['npm Token', '并发检查凭据并保持显示顺序，避免检查中断时误报成功。'],
+  'skill-stats': ['Skill Stats', '复用读取缓冲区和压缩日志解码器，减少扫描内存分配，避免缓存截断记录。精简统计服务。'],
+  'harness-sessions': ['Harness Sessions', '按需查询 Codex 归档，减少重复路径解析和 Antigravity 大记录占用。Rust 直接连接共享后台。'],
+  'git-branch-manager': ['Git Branch Manager', '按路径补齐旧版关注仓库，新增项关闭同步和清理。批量读取 reflog，减少 Git 子进程，Rust 直连共享后台。'],
+  'harness-desk': ['Harness Desk', '修复分支工具首次启动后无法导入仓库的问题。减少后台中转进程，改善插件页面切换与资源释放。']
 }
 const read = file => fs.readFileSync(file)
 const json = file => JSON.parse(read(file))

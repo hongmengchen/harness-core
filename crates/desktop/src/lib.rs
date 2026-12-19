@@ -232,6 +232,7 @@ async fn hd_select_folder(window: WebviewWindow) -> R<Value> {
 fn page_method(method: &str) -> R<()> {
     if method.starts_with('$')
         || method.starts_with("session.")
+        || method == "git.import"
         || method.starts_with("git.cleanup.")
     {
         return Err("该后台操作仅供宿主使用".into());
@@ -422,10 +423,37 @@ async fn hd_import_preview(window: WebviewWindow, host: State<'_, Host>) -> R<Ve
 #[tauri::command]
 async fn hd_import(window: WebviewWindow, host: State<'_, Host>, ids: Vec<String>) -> R<String> {
     trusted(&window)?;
+    let mut rest = ids;
+    let mut result = String::new();
+    let git = "git-branch-manager";
+    if rest.iter().any(|id| id == git) {
+        if rest.iter().any(|id| !import::allowed(&host.store, id)) {
+            return Err("不允许的导入项目".into());
+        }
+        rest.retain(|id| id != git);
+        let s = host.store.clone();
+        let rows = tauri::async_runtime::spawn_blocking(move || import::git_rows(&s))
+            .await
+            .map_err(err)??;
+        let count = if rows.is_empty() {
+            json!(0)
+        } else {
+            host.call(window.app_handle(), git, "git.import", vec![json!(rows)])
+                .await?
+        };
+        result = format!("新增 {count} 个仓库，保留已有设置。新仓库的同步和清理已关闭。");
+        if rest.is_empty() {
+            return Ok(result);
+        }
+    }
     let s = host.store.clone();
-    tauri::async_runtime::spawn_blocking(move || import::apply(&s, ids))
+    let files = tauri::async_runtime::spawn_blocking(move || import::apply(&s, rest))
         .await
-        .map_err(err)?
+        .map_err(err)?;
+    match files {
+        Ok(msg) => Ok(result + &msg),
+        Err(e) => Err(result + &e),
+    }
 }
 pub fn handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![

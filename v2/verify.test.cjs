@@ -60,7 +60,7 @@ function extract(id, root) {
   const m = unpack(bytes, info, root)
   assert.deepEqual(readJSON(path.join(root, 'plugin.json')), m)
   assert.equal(m.name, info.name)
-  assert.equal(m.version, '2.0.0-beta.1')
+  assert.equal(m.version, '2.0.0-beta.2')
   assert.deepEqual(m.permissions, info.permissions)
   assert.deepEqual([...m.permissions].sort(), [...(desktop[id] || [])].sort())
   assert.deepEqual(m.platforms, [info.platform])
