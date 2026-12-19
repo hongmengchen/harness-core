@@ -5,6 +5,7 @@ const {execFileSync}=require('node:child_process')
 const Zip=require('adm-zip')
 const core=path.dirname(__dirname)
 const desktop=['git-branch-manager','harness-sessions','skill-stats']
+const nativeDesktop=['git-branch-manager','harness-sessions']
 const tokens=['argo-token','kube-token','npm-token']
 const digest=data=>crypto.createHash('sha256').update(data).digest('hex')
 function assert(ok,message){if(!ok)throw Error(message)}
@@ -36,7 +37,7 @@ function stage(id){
  const gen='src-tauri/generated'
  const res=path.join(gen,'resources')
  fs.mkdirSync(res,{recursive:true})
- if(id!=='skill-stats'){
+ if(id!=='skill-stats' && !nativeDesktop.includes(id)){
   assert(process.version.startsWith('v24.')&&process.platform==='win32'&&process.arch==='x64','Windows Node 24 x64 required')
   for(const f of ['node.exe','LICENSE'])cp(path.join(path.dirname(process.execPath),f),path.join(res,'runtime',f))
  }
@@ -58,6 +59,11 @@ function build(id,dir){
    for(const f of ['backend.cjs','runtime/terminal.cjs','cli.cjs'])copy(f)
    copy('web','ui')
   }
+ }else if(nativeDesktop.includes(id)){
+  const native=path.join('native','dist',id+'.exe')
+  assert(fs.existsSync(native),'Rust native binary missing. Run v2/build.ps1 -Stage Plugins first.')
+  copy(native,id+'.exe')
+  copy(path.join('bundled',id,'dist'),'ui')
  }else{
   const src=path.join('bundled',id)
   for(const f of fs.readdirSync(src)){

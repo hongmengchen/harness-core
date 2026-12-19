@@ -167,6 +167,15 @@ if ($Stage -in 'All','Plugins') {
             Initialize-NodeProject $id
             if ($id -eq 'harness-sessions') { Invoke-BuildStep $id 'npm.cmd' @('run','build:index') }
             Invoke-BuildStep $id 'npm.cmd' @('run','plugin')
+            $nativeManifest = Join-Path $root "$id/native/Cargo.toml"
+            if (Test-Path -LiteralPath $nativeManifest) {
+                Invoke-BuildStep $id 'cargo.exe' @('build','--release','--locked','--manifest-path',$nativeManifest,'--target',$target)
+                $nativeSource = Join-Path $root "target/$target/release/$id-native.exe"
+                if (-not (Test-Path -LiteralPath $nativeSource -PathType Leaf)) { throw "[$id] Rust native binary missing" }
+                $nativeDist = Join-Path $root "$id/native/dist"
+                [void][IO.Directory]::CreateDirectory($nativeDist)
+                Copy-Item -LiteralPath $nativeSource -Destination (Join-Path $nativeDist "$id.exe") -Force
+            }
         }
         Invoke-BuildStep $id 'node.exe' @($packer,$id,$candidate)
     }

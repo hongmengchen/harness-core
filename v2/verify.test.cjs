@@ -32,6 +32,7 @@ function isolated(t) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'hd2-test-'))
   t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 8, retryDelay: 120 }))
   const home = mkdir(path.join(base, '测试 user'))
+  const gitPath = spawnSync('where.exe', ['git'], { encoding: 'utf8' }).stdout.trim().split(/\r?\n/)[0]
   const env = {
     HOME: home, USERPROFILE: home, APPDATA: mkdir(path.join(home, 'roaming')),
     LOCALAPPDATA: mkdir(path.join(home, 'local')), XDG_CONFIG_HOME: mkdir(path.join(home, '.config')),
@@ -39,7 +40,7 @@ function isolated(t) {
     CODEX_HOME: mkdir(path.join(home, '.codex')), CLAUDE_CONFIG_DIR: mkdir(path.join(home, '.claude')),
     KUBECONFIG: path.join(home, '.kube', 'config'), NPM_CONFIG_USERCONFIG: path.join(home, '.npmrc'),
     GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(home, '.gitconfig'), GIT_TERMINAL_PROMPT: '0',
-    HMCK_DISABLE_STATS_INDEX: '1', PATH: mkdir(path.join(home, 'empty-bin')),
+    HMCK_DISABLE_STATS_INDEX: '1', PATH: gitPath ? path.dirname(gitPath) : mkdir(path.join(home, 'empty-bin')),
     TEMP: base, TMP: base, TMPDIR: base
   }
   for (const key of ['SystemRoot', 'WINDIR', 'SystemDrive']) {
@@ -60,7 +61,7 @@ function extract(id, root) {
   const m = unpack(bytes, info, root)
   assert.deepEqual(readJSON(path.join(root, 'plugin.json')), m)
   assert.equal(m.name, info.name)
-  assert.equal(m.version, '2.0.0-beta.2')
+  assert.equal(m.version, info.version)
   assert.deepEqual(m.permissions, info.permissions)
   assert.deepEqual([...m.permissions].sort(), [...(desktop[id] || [])].sort())
   assert.deepEqual(m.platforms, [info.platform])
@@ -77,9 +78,12 @@ function extract(id, root) {
     assert.deepEqual(m.methods, [])
     assert.equal(m.contributes.background, true)
   } else {
+    const nativeRust = id === 'git-branch-manager' || id === 'harness-sessions'
     assert.deepEqual(m.entries, {
-      gui: 'ui/index.html', cli: node('cli.cjs'), tui: { ...node('cli.cjs'), args: ['tui'] },
-      service: id === 'skill-stats' ? native('stats-worker.exe') : node('v2/service.cjs')
+      gui: 'ui/index.html',
+      cli: nativeRust ? native(id + '.exe') : node('cli.cjs'),
+      tui: nativeRust ? native(id + '.exe') : { ...node('cli.cjs'), args: ['tui'] },
+      service: nativeRust ? native(id + '.exe') : native('stats-worker.exe')
     })
     assert.match(fs.readFileSync(path.join(root, m.entries.gui), 'utf8'), /src="\.\/bridge-v2\.js"/)
     assert.ok(fs.statSync(path.join(root, 'ui', 'bridge-v2.js')).size > 0)
@@ -218,6 +222,30 @@ async function checkNodeService(box, m, first) {
   assert.deepEqual(fs.readFileSync(settings), snapshot)
 }
 
+async function checkNativeService(box, m, first) {
+  const dir = path.join(box.env.HMCK_V2_ROOT, m.id)
+  const settings = path.join(dir, 'settings.json')
+  const snapshot = fs.readFileSync(settings)
+  if (m.id === 'git-branch-manager') {
+    const initial = await first.call('initial', 'terminal')
+    assert.deepEqual(initial.config.repos, JSON.parse(snapshot).repos)
+    const inspected = await first.call('inspect', JSON.parse(snapshot).repos[0].path)
+    assert.equal(path.basename(inspected.root), 'fixture')
+    assert.ok(inspected.branches.includes('fixture'))
+    assert.deepEqual(await first.call('terminal-query', JSON.parse(snapshot).repos[0].path, 'changes'), [])
+  } else {
+    const listed = await first.call('harness-list', 'active')
+    const codex = listed.providers.find(provider => provider.id === 'codex')
+    assert.equal(codex.status, 'ready')
+    assert.equal(codex.sessions[0].id, 'fixture-a')
+    const read = await first.call('harness-read', 'codex', 'fixture-a', null, false, 'latest')
+    assert.equal(read.messages.at(-1).role, 'assistant')
+    assert.ok(read.messages.at(-1).blocks[0].text.includes('native'))
+  }
+  assert.deepEqual(fs.readFileSync(settings), snapshot)
+  assert.equal((await first.request('$hello', [], 1)).error !== undefined, true)
+}
+
 for (const id of [...Object.keys(desktop), ...tokens]) {
   test('official candidate / ' + id, { timeout: 75000 }, async t => {
     assert.equal(process.platform + '-' + process.arch, 'win32-x64')
@@ -250,13 +278,28 @@ for (const id of [...Object.keys(desktop), ...tokens]) {
       assert.deepEqual(fs.readdirSync(box.home, { recursive: true }), before)
       return
     }
-    if (m.entries.service.runtime === 'node') {
+    if (m.id === 'git-branch-manager' || m.id === 'harness-sessions') {
       const dir = mkdir(path.join(box.env.HMCK_V2_ROOT, id))
-      if (id === 'harness-sessions') seedSessions(box.env.CODEX_HOME)
+      if (id === 'harness-sessions') {
+        const file = path.join(box.env.CODEX_HOME, 'sessions', '2026', '01', '03', 'rollout-test.jsonl')
+        mkdir(path.dirname(file))
+        fs.writeFileSync(file, [
+          { type: 'session_meta', payload: { id: 'fixture-a', cwd: box.home } },
+          { type: 'response_item', payload: { type: 'userMessage', content: [{ text: 'native test' }] } },
+          { type: 'response_item', payload: { type: 'agentMessage', phase: 'final_answer', text: 'native result' } }
+        ].map(row => JSON.stringify(row)).join('\n') + '\n')
+      }
       const settings = id === 'git-branch-manager'
-        ? { repos: [{ path: mkdir(path.join(box.home, 'fixture')), branch: 'fixture', minutes: 15, running: false }] }
+        ? { repos: [{ path: mkdir(path.join(box.home, 'fixture')), branch: 'fixture', minutes: 15, enabled: false, cleanupEnabled: false, logoPath: null }] }
         : { finalOnly: false, listView: 'recent' }
       fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(settings))
+      if (id === 'git-branch-manager') {
+        const fixtureRepo = path.join(box.home, 'fixture')
+        spawnSync('git', ['-C', fixtureRepo, 'init', '-b', 'fixture'], { env: box.env, windowsHide: true })
+        fs.writeFileSync(path.join(fixtureRepo, 'README.md'), 'fixture')
+        spawnSync('git', ['-C', fixtureRepo, 'add', 'README.md'], { env: box.env, windowsHide: true })
+        spawnSync('git', ['-C', fixtureRepo, '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.com', 'commit', '-m', 'fixture'], { env: box.env, windowsHide: true })
+      }
     }
     const first = connect(box, m)
     try {
@@ -290,8 +333,10 @@ for (const id of [...Object.keys(desktop), ...tokens]) {
         assert.deepEqual(cli('rank').Ranks,rank.Ranks)
         assert.deepEqual(cli('history','--skill','review'),history)
         if(process.env.HD_VERIFY_UI==='1')await require('./screens.cjs').check(box,first)
-      } else {
+      } else if (m.entries.service.runtime === 'node') {
         await checkNodeService(box, m, first)
+      } else {
+        await checkNativeService(box, m, first)
       }
     } finally { await first.stop() }
   })

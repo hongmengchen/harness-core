@@ -23,7 +23,7 @@ pwsh.exe -NoProfile -File .\harness-core\v2\build.ps1 -Bootstrap -DryRun
 
 `-DryRun` 只检查仓库目录、读取所选安装包的 Tauri 配置并打印命令。它不会创建目录、安装依赖、启动子进程或验证编译工具是否可用。
 
-实际构建需要 Windows x64、Node.js 24 x64（`node.exe` 同目录须有 `LICENSE`）、npm、Git、Go 1.26.1 或更高版本、Rust 的 `x86_64-pc-windows-msvc` 工具链、Visual Studio C++ 构建工具和 Windows SDK。使用本地 `harness-core/node_modules/.bin/tauri.cmd`。首次填充隔离缓存时需要联网下载公开依赖和 NSIS 工具。
+实际构建需要 Windows x64、Node.js 24 x64（`node.exe` 同目录须有 `LICENSE`）、npm、Git、Go 1.26.1 或更高版本、Rust 的 `x86_64-pc-windows-msvc` 工具链、Visual Studio C++ 构建工具和 Windows SDK。使用本地 `harness-core/node_modules/.bin/tauri.cmd`。首次填充隔离缓存时需要联网下载公开依赖和 NSIS 工具。Node.js 只用于前端构建和打包，Git Branch Manager 与 Harness Sessions 的发布包运行时、CLI、TUI 和后台不再包含 Node.js。
 
 ## 完整构建
 
@@ -58,7 +58,7 @@ pwsh.exe -NoProfile -File .\harness-core\v2\build.ps1 -Stage Installers
 
 ## 产物与隔离
 
-- 六个插件的 ZIP 和 SHA256 元数据在 `candidate/<id>-plugin.zip`、`candidate/<id>.json`。`Plugins` 阶段仅在六个包均重新构建成功后，将 `HMCK_CANDIDATE` 指向该目录并运行 `node --test v2/verify.test.cjs`。这项测试会在隔离样本目录执行刚构建的服务和 Token 检查程序。HD 将三款桌面插件展开为内置工具，三款 Token 插件保留为离线候选包。HD 的目录在 `harness-desk/src-tauri/generated/resources/catalog.json`。
+- 六个插件的 ZIP 和 SHA256 元数据在 `candidate/<id>-plugin.zip`、`candidate/<id>.json`。`Plugins` 阶段会先编译 Git Branch Manager 和 Harness Sessions 的 Rust 原生后台、CLI 和 TUI，再生成插件并运行 `node --test v2/verify.test.cjs`。这项测试会在隔离样本目录执行刚构建的服务和 Token 检查程序。HD 将三款桌面插件展开为内置工具，三款 Token 插件保留为离线候选包。HD 的目录在 `harness-desk/src-tauri/generated/resources/catalog.json`。
 - 四个 NSIS 安装包的默认位置为 `target/v2-local/rust/x86_64-pc-windows-msvc/release/bundle/nsis/`。脚本检查每个项目的 `bundle.windows.nsis.installMode` 为 `currentUser`，并通过 `--config` 合并工作区内的 `nsis.json`，设置 `useLocalToolsDir=true`，让 Tauri 在构建目标目录缓存安装工具。
 - 子进程使用独立环境。用户目录、临时目录、`HMCK_V2_ROOT`、npm、Go 和 Cargo 的缓存都指向 `target/v2-local/` 下的路径。脚本不修改调用者环境，不继承个人 npm、Git 配置或签名密钥。锁文件中的公开 GitHub SSH 依赖在构建进程内改用 HTTPS。
 - 默认优先直接使用已安装的 rustup stable MSVC 工具链，其次使用 PATH 内的独立编译器。自定义工具链可传 `-RustBin 'D:\tools\rust\bin'`，目录内应有真实的 `cargo.exe` 和 `rustc.exe`。无需切换全局默认工具链。

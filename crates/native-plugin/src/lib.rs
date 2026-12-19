@@ -21,7 +21,8 @@ pub fn run<H: Handler>(id: &str, mut handler: H) -> Result<()> {
         if line.len() > 64 * 1024 * 1024 {
             return Err("请求过大".into());
         }
-        let request: Value = serde_json::from_str(&line).map_err(|_| "无效的 JSON 请求".to_string())?;
+        let request: Value =
+            serde_json::from_str(&line).map_err(|_| "无效的 JSON 请求".to_string())?;
         let Some(request_id) = request.get("id").and_then(Value::as_str) else {
             continue;
         };
@@ -31,7 +32,11 @@ pub fn run<H: Handler>(id: &str, mut handler: H) -> Result<()> {
             continue;
         }
         let method = request.get("method").and_then(Value::as_str).unwrap_or("");
-        let args = request.get("args").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        let args = request
+            .get("args")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
         let result = match method {
             "$hello" => Ok(json!({ "protocol": 2, "id": id })),
             "$status" => Ok(json!({ "protocol": 2, "clients": 1, "busy": false })),
@@ -58,7 +63,11 @@ mod tests {
     struct Test;
     impl Handler for Test {
         fn call(&mut self, method: &str, _: &[Value]) -> Result<Value> {
-            if method == "ping" { Ok(json!("pong")) } else { Err("未授权的方法".into()) }
+            if method == "ping" {
+                Ok(json!("pong"))
+            } else {
+                Err("未授权的方法".into())
+            }
         }
     }
     #[test]
