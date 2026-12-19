@@ -5,10 +5,10 @@ if (!$IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
     $env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_REPOSITORY -ne 'hongmengchen/harness-core' -or
     !(Get-Process -Name Runner.Worker -ErrorAction SilentlyContinue)) { throw 'Hosted Actions runner required' }
 $cases = @(
-    @('harness-desk','Harness Desk','1.13.0','b4257129cf4ba96ac9e2f3faa3f7928dca07f1cf93f18619aab9c03a066c21a6')
-    @('harness-sessions','Harness Sessions','1.24.0','3f212450e1ca155dabb59cffe2b14dabcb605b366fa58380cc8a7d9805956991')
-    @('git-branch-manager','Git Branch Manager','1.10.0','c2f6d3878cc48f2d71916333526f6a588e9c90d7a5f870b7cc2d238363f392cd')
-    @('skill-stats','Skill Stats','0.9.0','3c57d437071d3d0a82df6a17ca89c80b467e8bf2a90b1a6f3f2b388d8e436b09')
+    ,@('harness-desk','Harness Desk','1.13.0','b4257129cf4ba96ac9e2f3faa3f7928dca07f1cf93f18619aab9c03a066c21a6')
+    ,@('harness-sessions','Harness Sessions','1.24.0','3f212450e1ca155dabb59cffe2b14dabcb605b366fa58380cc8a7d9805956991')
+    ,@('git-branch-manager','Git Branch Manager','1.10.0','c2f6d3878cc48f2d71916333526f6a588e9c90d7a5f870b7cc2d238363f392cd')
+    ,@('skill-stats','Skill Stats','0.9.0','3c57d437071d3d0a82df6a17ca89c80b467e8bf2a90b1a6f3f2b388d8e436b09')
 )
 foreach ($case in $cases) {
     $id,$name,$version,$sha = $case
