@@ -53,6 +53,10 @@ const manifest = {
   },
 }
 
-const output = path.join(artifactDir, 'latest.json')
-fs.writeFileSync(output, `${JSON.stringify(manifest, null, 2)}\n`)
+const serialized = `${JSON.stringify(manifest, null, 2)}\n`
+const output = path.join(artifactDir, `${id}-latest.json`)
+fs.writeFileSync(output, serialized)
+// Keep a generic copy for local inspection. The staging helper always uses
+// the product-specific file so multiple manifests cannot overwrite one another.
+fs.writeFileSync(path.join(artifactDir, 'latest.json'), serialized)
 console.log(`wrote ${output}`)
