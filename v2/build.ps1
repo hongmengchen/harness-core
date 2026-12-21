@@ -87,7 +87,14 @@ function Invoke-BuildStep([string] $Directory, [string] $Tool, [string[]] $Argum
     $info.CreateNoWindow = $true
     $info.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
     Set-BuildEnvironment $info
-    $executable = (Get-Command $Tool -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    if ($RustBin -and $Tool -in @('cargo.exe','rustc.exe')) {
+        $executable = Join-Path $RustBin $Tool
+        if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
+            throw "Missing $Tool in -RustBin"
+        }
+    } else {
+        $executable = (Get-Command $Tool -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    }
     if ($Tool.EndsWith('.cmd')) {
         # Drop cmd AutoRun and delayed expansion. Quote the shim and config path
         # independently, including when the checkout contains spaces or &.
@@ -170,7 +177,7 @@ if ($Stage -in 'All','Plugins') {
             $nativeManifest = Join-Path $root "$id/native/Cargo.toml"
             if (Test-Path -LiteralPath $nativeManifest) {
                 Invoke-BuildStep $id 'cargo.exe' @('build','--release','--locked','--manifest-path',$nativeManifest,'--target',$target)
-                $nativeSource = Join-Path $root "target/$target/release/$id-native.exe"
+                $nativeSource = Join-Path $work "rust/$target/release/$id-native.exe"
                 if (-not (Test-Path -LiteralPath $nativeSource -PathType Leaf)) { throw "[$id] Rust native binary missing" }
                 $nativeDist = Join-Path $root "$id/native/dist"
                 [void][IO.Directory]::CreateDirectory($nativeDist)
