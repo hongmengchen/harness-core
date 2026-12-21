@@ -18,7 +18,10 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
-use tokio::sync::Mutex;
+use tokio::{
+    sync::Mutex,
+    time::{sleep, Duration},
+};
 pub type Lifecycle = fn(&str, &mut dyn FnMut() -> R<()>) -> R<()>;
 pub struct Host {
     guard: Lifecycle,
@@ -373,10 +376,29 @@ async fn check_update(window: &WebviewWindow) -> R<Option<tauri_plugin_updater::
         "hd-update",
         json!({"state":"checking","message":"正在检查更新…"}),
     );
-    let update = match updater.check().await {
-        Ok(update) => update,
-        Err(error) => {
-            let message = format!("更新检查失败：{}", err(error));
+    let mut result = None;
+    let mut last_error = None;
+    for attempt in 0..3 {
+        match updater.check().await {
+            Ok(update) => {
+                result = Some(update);
+                break;
+            }
+            Err(error) => {
+                last_error = Some(err(error));
+                if attempt < 2 {
+                    sleep(Duration::from_millis(400 * (attempt + 1))).await;
+                }
+            }
+        }
+    }
+    let update = match result {
+        Some(update) => update,
+        None => {
+            let detail = last_error.unwrap_or_else(|| "未知网络错误".into());
+            let message = format!(
+                "更新检查失败：{detail}。已自动重试 3 次，请检查 GitHub 访问、系统代理或网络 TLS。"
+            );
             let _ = window.emit(
                 "hd-update",
                 json!({"state":"error","message":message,"retryable":true}),
