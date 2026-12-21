@@ -8,7 +8,14 @@ pub mod rpc;
 pub mod store;
 use manifest::*;
 use serde_json::{json, Value};
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
 use tokio::sync::Mutex;
@@ -351,9 +358,8 @@ async fn hd_route(
     host.store.lookup(target)?;
     hd_focus(window, host, target.into(), data).map(|_| Value::Null)
 }
-#[tauri::command]
-async fn hd_update(window: WebviewWindow) -> R<String> {
-    trusted(&window)?;
+async fn check_update(window: &WebviewWindow) -> R<Option<tauri_plugin_updater::Update>> {
+    trusted(window)?;
     use tauri_plugin_updater::UpdaterExt;
     // The public key and endpoint belong to the application that owns this
     // window. Keeping them in tauri.conf.json makes local, CI and installed
@@ -363,7 +369,44 @@ async fn hd_update(window: WebviewWindow) -> R<String> {
         .updater_builder()
         .build()
         .map_err(|error| format!("更新配置无效：{error}"))?;
-    let Some(update) = updater.check().await.map_err(err)? else {
+    let _ = window.emit(
+        "hd-update",
+        json!({"state":"checking","message":"正在检查更新…"}),
+    );
+    let update = match updater.check().await {
+        Ok(update) => update,
+        Err(error) => {
+            let message = format!("更新检查失败：{}", err(error));
+            let _ = window.emit(
+                "hd-update",
+                json!({"state":"error","message":message,"retryable":true}),
+            );
+            return Err(message);
+        }
+    };
+    let Some(update) = update else {
+        let _ = window.emit(
+            "hd-update",
+            json!({"state":"latest","message":"已经是最新版本"}),
+        );
+        return Ok(None);
+    };
+    let _ = window.emit(
+        "hd-update",
+        json!({"state":"available","version":update.version,"body":update.body.clone(),"message":format!("发现新版本 {}", update.version)}),
+    );
+    Ok(Some(update))
+}
+#[tauri::command]
+async fn hd_update_check(window: WebviewWindow) -> R<Value> {
+    match check_update(&window).await? {
+        Some(update) => Ok(json!({"available":true,"version":update.version,"body":update.body})),
+        None => Ok(json!({"available":false})),
+    }
+}
+#[tauri::command]
+async fn hd_update(window: WebviewWindow) -> R<String> {
+    let Some(update) = check_update(&window).await? else {
         return Ok("已经是最新版本".into());
     };
     let message = format!(
@@ -383,12 +426,42 @@ async fn hd_update(window: WebviewWindow) -> R<String> {
     .await
     .map_err(err)??;
     if yes["response"] != 1 {
+        let _ = window.emit(
+            "hd-update",
+            json!({"state":"canceled","message":"已取消更新"}),
+        );
         return Ok("已取消更新".into());
     }
+    let downloaded = Arc::new(AtomicU64::new(0));
+    let progress_window = window.clone();
+    let progress_bytes = downloaded.clone();
     update
-        .download_and_install(|_, _| {}, || {})
+        .download_and_install(
+            move |chunk, total| {
+                let value = progress_bytes.fetch_add(chunk as u64, Ordering::Relaxed) + chunk as u64;
+                let percent = total.map(|total| if total == 0 { 0 } else { value.saturating_mul(100) / total });
+                let _ = progress_window.emit(
+                    "hd-update",
+                    json!({"state":"downloading","downloaded":value,"total":total,"percent":percent,"message":percent.map(|n| format!("正在下载更新 {n}%")).unwrap_or_else(|| "正在下载更新…".into())}),
+                );
+            },
+            {
+                let finish_window = window.clone();
+                move || {
+                    let _ = finish_window.emit("hd-update", json!({"state":"installing","message":"正在安装更新…"}));
+                }
+            },
+        )
         .await
-        .map_err(err)?;
+        .map_err(|error| {
+            let message = format!("更新下载或安装失败：{}", err(error));
+            let _ = window.emit("hd-update", json!({"state":"error","message":message,"retryable":true}));
+            message
+        })?;
+    let _ = window.emit(
+        "hd-update",
+        json!({"state":"ready","message":"更新已安装，请重新启动"}),
+    );
     Ok("更新已安装，请重新启动".into())
 }
 #[tauri::command]
@@ -462,6 +535,7 @@ pub fn handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sy
         hd_call,
         hd_route,
         tool_call,
+        hd_update_check,
         hd_update,
         hd_catalog,
         hd_install,
@@ -485,6 +559,29 @@ pub fn builder(product: &'static str, guard: Lifecycle) -> tauri::Builder<tauri:
                 catalog: Default::default(),
             });
             background::setup(app.handle(), product)?;
+            if matches!(product, DESK | "harness-sessions") {
+                let store = app.state::<Host>().store.clone();
+                let id = if product == DESK {
+                    "harness-sessions"
+                } else {
+                    product
+                };
+                tauri::async_runtime::spawn_blocking(move || {
+                    // v1 data is copied only when the v2 destination is missing.
+                    // The importer validates paths, uses no-clobber publication and
+                    // leaves the source tree intact, so retrying this on startup is safe.
+                    let _ = import::apply(&store, vec![id.to_owned()]);
+                });
+            }
+            if !cfg!(debug_assertions) {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                    if let Some(window) = handle.get_webview_window("main") {
+                        let _ = hd_update_check(window).await;
+                    }
+                });
+            }
             Ok(())
         })
 }

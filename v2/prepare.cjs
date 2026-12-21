@@ -17,7 +17,7 @@ const products = {
 const read = file => fs.readFileSync(file)
 const json = file => JSON.parse(read(file))
 function prepare(root, out, version, core) {
-  assert(/^2\.\d+\.\d+-beta\.\d+$/.test(version))
+  assert(/^2\.\d+\.\d+(?:-beta\.\d+)?$/.test(version))
   assert(/^[0-9a-f]{40}$/.test(core))
   const pins = json(path.join(root, 'revisions.json'))
   assert.equal(pins['harness-core'], core)
@@ -67,22 +67,25 @@ function prepare(root, out, version, core) {
       assert.deepEqual(info.permissions,manifest.permissions)
       index.push({...info,builtin:desktop,notes})
     }
+    const preview = version.includes('-')
     const usage = desktop
       ? '使用当前用户安装包全新安装。旧配置仅在主动导入时读取，回退可退出新版并继续使用原版。请避免新旧版本同时运行同一后台任务。' +
         (id === 'harness-desk' ? ' 仅支持官方协议 2 工具。' : ' ZIP 供 HD 2 使用。') +
-        ' 本次安装包未签名，桌面应用更新请手动下载。'
+        (preview ? ' 这是预览渠道构建。' : ' 支持应用内检查、下载和重启更新。')
       : id === 'harness-terminal'
         ? '下载 hmck.exe 至独立目录运行。保留原版即可切回。'
         : '在 HD 2 插件中心选择安装。也可将 ZIP 解压至独立目录运行其中的工具。请勿导入 HD 1。'
     const limits = ['git-branch-manager','harness-sessions','harness-desk'].includes(id)
       ? '\n\n跨工具关联审查为只读。涉及分支和会话的联合删除暂未开放。' : ''
-    const body = '## ' + name + ' ' + version + '\n\n' + notes + '\n\n### Windows x64 预览版\n\n' + usage + limits +
-      '\n\n下载后请使用 SHA256SUMS 核对文件。本次预览不替换稳定版更新渠道。\n\n[构建所用 Core](https://github.com/hongmengchen/harness-core/commit/' + core + ')\n'
+    const channel = preview ? '预览版' : '正式版'
+    const body = '## ' + name + ' ' + version + '\n\n' + notes + '\n\n### Windows x64 ' + channel + '\n\n' + usage + limits +
+      '\n\n下载后请使用 SHA256SUMS 核对文件。' + (preview ? '本次预览不替换稳定版更新渠道。' : '应用内更新只接受签名通过的更新清单。') +
+      '\n\n[构建所用 Core](https://github.com/hongmengchen/harness-core/commit/' + core + ')\n'
     fs.writeFileSync(path.join(out, id + '.md'),body)
     fs.writeFileSync(path.join(dest,'SHA256SUMS'),hashes.join('\n') + '\n')
   }
   assert.equal(sums.size,0)
-  fs.writeFileSync(path.join(out,'beta.json'), JSON.stringify(index,null,2) + '\n')
+  fs.writeFileSync(path.join(out, preview ? 'beta.json' : 'stable.json'), JSON.stringify(index,null,2) + '\n')
   console.log('Verified 11 packages for 8 products and 6 official plugins')
 }
 if (require.main === module) prepare(...process.argv.slice(2))

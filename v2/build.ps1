@@ -7,7 +7,7 @@ param(
     [switch] $DryRun,
     [string] $RustBin,
     [switch] $UpdaterArtifacts,
-    [string] $Version = '2.0.0'
+    [string] $Version = '2.0.1'
 )
 
 Set-StrictMode -Version Latest
