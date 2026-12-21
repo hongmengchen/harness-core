@@ -69,7 +69,19 @@ function Set-BuildEnvironment([Diagnostics.ProcessStartInfo] $Info) {
     $secretName = 'TAURI_SIGNING_PRIVATE_KEY_' + $Directory.Replace('-', '_').ToUpperInvariant()
     $signingKey = [Environment]::GetEnvironmentVariable($secretName)
     if (-not $signingKey) { $signingKey = $env:TAURI_SIGNING_PRIVATE_KEY }
-    if ($signingKey) { $vars['TAURI_SIGNING_PRIVATE_KEY'] = $signingKey }
+    if ($signingKey) {
+        if (Test-Path -LiteralPath $signingKey -PathType Leaf) {
+            $keyPath = $signingKey
+        } else {
+            $keyPath = Join-Path $work ("signing-" + $Directory.Replace('/', '-').Replace('\\', '-') + '.key')
+            [IO.File]::WriteAllText($keyPath, $signingKey, [Text.UTF8Encoding]::new($false))
+        }
+        # Tauri accepts a path in TAURI_SIGNING_PRIVATE_KEY. Keeping the
+        # multiline key in the isolated build directory avoids Windows
+        # environment transport issues and keeps it out of command arguments.
+        $vars['TAURI_SIGNING_PRIVATE_KEY'] = $keyPath
+        $vars['TAURI_SIGNING_PRIVATE_KEY_PATH'] = $keyPath
+    }
     $passwordName = 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD_' + $Directory.Replace('-', '_').ToUpperInvariant()
     $signingPassword = [Environment]::GetEnvironmentVariable($passwordName)
     if (-not $signingPassword) { $signingPassword = $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD }

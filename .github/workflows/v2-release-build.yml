@@ -59,11 +59,26 @@ jobs:
       - name: Build signed v2 candidate
         run: |
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK -or -not $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS) { throw 'Required Tauri signing secrets are not available to this workflow.' }
+          foreach ($entry in @{
+            'harness-desk' = $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK
+            'harness-sessions' = $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS
+          }.GetEnumerator()) {
+            if ($entry.Value -notmatch '(?im)(minisign )?(encrypted )?secret key') {
+              throw "TAURI signing secret for $($entry.Key) is not a minisign private key. Use the .key file contents, not the .pub file or a path."
+            }
+          }
           rustup target add wasm32-unknown-unknown
           if ($LASTEXITCODE) { throw 'Missing WASM target' }
           $cargo = Split-Path (rustup which cargo)
           ./harness-core/v2/build.ps1 -Bootstrap -RustBin $cargo -UpdaterArtifacts -UpdaterApps @('harness-desk','harness-sessions') -Version $env:VERSION
           node harness-core/v2/audit.cjs target/v2-local/rust/x86_64-pc-windows-msvc/release/bundle/nsis
+          $bundle = 'target/v2-local/rust/x86_64-pc-windows-msvc/release/bundle/nsis'
+          foreach ($installer in @('Harness Desk 2', 'Harness Sessions 2')) {
+            $file = Get-ChildItem -LiteralPath $bundle -Filter "$installer`_$env:VERSION`_x64-setup.exe" | Select-Object -First 1
+            if (-not $file -or -not (Test-Path -LiteralPath ($file.FullName + '.sig'))) {
+              throw "Tauri did not produce a signature for $installer. Check the private key format and optional password Secret."
+            }
+          }
       - name: Create signed updater manifests
         run: |
           $bundle = 'target/v2-local/rust/x86_64-pc-windows-msvc/release/bundle/nsis'
