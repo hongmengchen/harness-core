@@ -27,6 +27,8 @@ jobs:
       VERSION: ${{ inputs.version }}
       TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK }}
       TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD_HARNESS_DESK: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_HARNESS_DESK }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD_HARNESS_SESSIONS: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_HARNESS_SESSIONS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -56,6 +58,7 @@ jobs:
           }
       - name: Build signed v2 candidate
         run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK -or -not $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS) { throw 'Required Tauri signing secrets are not available to this workflow.' }
           rustup target add wasm32-unknown-unknown
           if ($LASTEXITCODE) { throw 'Missing WASM target' }
           $cargo = Split-Path (rustup which cargo)
