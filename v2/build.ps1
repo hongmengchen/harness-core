@@ -65,8 +65,14 @@ function Set-BuildEnvironment([Diagnostics.ProcessStartInfo] $Info) {
     $vars['NPM_CONFIG_GLOBALCONFIG'] = Join-Path $work 'home/global.npmrc'
     $vars['NPM_CONFIG_UPDATE_NOTIFIER'] = 'false'
     $vars['ELECTRON_SKIP_BINARY_DOWNLOAD'] = '1'
-    if ($env:TAURI_SIGNING_PRIVATE_KEY) { $vars['TAURI_SIGNING_PRIVATE_KEY'] = $env:TAURI_SIGNING_PRIVATE_KEY }
-    if ($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { $vars['TAURI_SIGNING_PRIVATE_KEY_PASSWORD'] = $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD }
+    $secretName = 'TAURI_SIGNING_PRIVATE_KEY_' + $Directory.Replace('-', '_').ToUpperInvariant()
+    $signingKey = [Environment]::GetEnvironmentVariable($secretName)
+    if (-not $signingKey) { $signingKey = $env:TAURI_SIGNING_PRIVATE_KEY }
+    if ($signingKey) { $vars['TAURI_SIGNING_PRIVATE_KEY'] = $signingKey }
+    $passwordName = 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD_' + $Directory.Replace('-', '_').ToUpperInvariant()
+    $signingPassword = [Environment]::GetEnvironmentVariable($passwordName)
+    if (-not $signingPassword) { $signingPassword = $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD }
+    if ($signingPassword) { $vars['TAURI_SIGNING_PRIVATE_KEY_PASSWORD'] = $signingPassword }
     $vars['GIT_CONFIG_NOSYSTEM'] = '1'
     $vars['GIT_CONFIG_GLOBAL'] = Join-Path $work 'home/.gitconfig'
     $vars['GIT_TERMINAL_PROMPT'] = '0'
@@ -203,8 +209,13 @@ if ($Stage -in 'All','Desk') {
 }
 if ($Stage -in 'All','Installers') {
     $sign = $UpdaterArtifacts.IsPresent
-    if ($sign -and -not $env:TAURI_SIGNING_PRIVATE_KEY) {
-        throw 'UpdaterArtifacts requires TAURI_SIGNING_PRIVATE_KEY in the release environment.'
+    if ($sign) {
+        foreach ($app in $apps) {
+            $secretName = 'TAURI_SIGNING_PRIVATE_KEY_' + $app.Replace('-', '_').ToUpperInvariant()
+            if (-not [Environment]::GetEnvironmentVariable($secretName) -and -not $env:TAURI_SIGNING_PRIVATE_KEY) {
+                throw "UpdaterArtifacts requires $secretName in the release environment."
+            }
+        }
     }
     Write-Host "Tauri override: $bundleConfig (useLocalToolsDir=true, NSIS currentUser)"
     if (-not $DryRun) {

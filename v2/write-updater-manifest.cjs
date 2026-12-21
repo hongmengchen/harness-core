@@ -15,7 +15,18 @@ if (!id || !version || !artifactDir) {
 
 const repo = `hongmengchen/${id}`
 const files = fs.readdirSync(artifactDir)
-const installer = files.find(name => /setup\.exe$/i.test(name))
+const productPrefix = {
+  'harness-desk': 'Harness Desk 2',
+  'git-branch-manager': 'Git Branch Manager 2',
+  'harness-sessions': 'Harness Sessions 2',
+  'skill-stats': 'Skill Stats 2',
+}[id]
+if (!productPrefix) throw new Error(`unsupported desktop product ${id}`)
+const installer = files.find(name =>
+  name.startsWith(`${productPrefix}_`) &&
+  name.includes(`_${version}_`) &&
+  /setup\.exe$/i.test(name),
+)
 if (!installer) throw new Error(`signed NSIS installer not found in ${artifactDir}`)
 
 const signatureName = files.find(name =>
