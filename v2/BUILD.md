@@ -80,7 +80,7 @@ cargo test --manifest-path ./harness-desk/src-tauri/Cargo.toml --locked --test w
 - 界面测试需要 HD 的 v2-ui 依赖和本机 Edge 或 Chrome。该测试运行真实 Go 程序，模拟原生传输。隐藏窗口测试使用 WebView2 和原生通信，数据由 Rust 固定样本提供。两组测试的验证范围互补。
 - audit 检查四个 Cargo.lock 指向同一 Core Git 提交，比对 UI、独立工具与内置插件，核对协议、安装标识和安装范围，并输出 candidate/SHA256SUMS。调试包可将安装包目录改为实际的 target/debug/bundle/nsis。它没有解包或运行安装程序。
 - Core 工作流 v2-integration.yml 从 main 手动触发。输入 revisions 为八款产品的仓库名到已审核 40 位提交 SHA 的 JSON 映射，Core 由工作流提交锁定。使用只读权限，输出候选构建和 revisions.json，不负责发布。重构分支变更 v2/revisions.json 时也会自动构建。
-- 本轮版本为 2.0.0-beta.2。HD 候选版本可从自带目录安装三款凭据工具。远程测试索引使用 plugins/v2/beta.json，稳定版使用 plugins/v2/stable.json。不能把候选包写入 v1 索引。未注入 HD_UPDATE_PUBKEY 与 HD_UPDATE_ENDPOINT 时关闭在线宿主升级。
+- 本轮版本为 2.0.0-beta.4。HD 候选版本可从自带目录安装三款凭据工具。远程测试索引使用 plugins/v2/beta.json，稳定版使用 plugins/v2/stable.json。不能把候选包写入 v1 索引。未注入 HD_UPDATE_PUBKEY 与 HD_UPDATE_ENDPOINT 时关闭在线宿主升级。
 
 ## 预览分发
 
@@ -90,7 +90,7 @@ cargo test --manifest-path ./harness-desk/src-tauri/Cargo.toml --locked --test w
 4. 下载 desktop-v2-candidate 到空目录，保留其目录结构。先在 Core 执行 npm ci --ignore-scripts 和 npm test，再执行以下命令。输出目录必须尚不存在。
 
 ```powershell
-node v2/prepare.cjs <下载目录> <输出目录> 2.0.0-beta.2 <构建使用的Core完整SHA>
+node v2/prepare.cjs <下载目录> <输出目录> 2.0.0-beta.4 <构建使用的Core完整SHA>
 ```
 
-5. 仅在安装验证通过后，用输出中各产品的中文说明、文件和 SHA256SUMS 创建对应提交的 GitHub Pre-release。标签使用 desktop-v2.0.0-beta.2，禁止标记为 Latest。发布前核对草稿附件摘要。公开下载回读后才将 beta.json 写入 HD 的 plugins/v2/ 目录。保持旧版 latest.yml、稳定索引和 npm latest 不变。
+5. 仅在安装验证通过后，用输出中各产品的中文说明、文件和 SHA256SUMS 创建对应提交的 GitHub Pre-release。标签使用 desktop-v2.0.0-beta.4，禁止标记为 Latest。发布前核对草稿附件摘要。公开下载回读后才将 beta.json 写入 HD 的 plugins/v2/ 目录。保持旧版 latest.yml、稳定索引和 npm latest 不变。
