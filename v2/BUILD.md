@@ -84,7 +84,7 @@ cargo test --manifest-path ./harness-desk/src-tauri/Cargo.toml --locked --test w
 
 ### 应用内更新发布
 
-四个 Tauri 应用都使用 semver 版本号。首次安装 `2.0.0-beta.4` 的用户需要手动安装一次带签名更新配置的版本，之后可在设置或托盘菜单中检查更新，下载并安装下一个版本，不需要再次打开安装包。正式版本使用 `2.0.0`、`2.0.1` 这样的稳定版本号，预览版本使用 `2.0.0-beta.5` 这样的 prerelease 版本号。
+四个 Tauri 应用都使用 semver 版本号。首次安装 `2.0.0-beta.5` 的用户需要手动安装一次带签名更新配置的版本，之后可在设置或托盘菜单中检查更新，下载并安装下一个版本，不需要再次打开安装包。正式版本使用 `2.0.0`、`2.0.1` 这样的稳定版本号，预览版本使用 `2.0.0-beta.5` 这样的 prerelease 版本号。
 
 发布环境需要为对应仓库设置 `TAURI_SIGNING_PRIVATE_KEY`，其值是本机密钥目录中的对应 `.key` 文件内容。不要把私钥提交到仓库，也不要把私钥写入日志。构建签名安装包后，使用以下脚本生成同目录的 `latest.json`，再把安装包、`.sig` 和 `latest.json` 一起上传到对应的 GitHub Release。
 
@@ -104,7 +104,8 @@ node .\harness-core\v2\write-updater-manifest.cjs harness-desk 2.0.0 .\target\v2
 4. 下载 desktop-v2-candidate 到空目录，保留其目录结构。先在 Core 执行 npm ci --ignore-scripts 和 npm test，再执行以下命令。输出目录必须尚不存在。
 
 ```powershell
-node v2/prepare.cjs <下载目录> <输出目录> 2.0.0-beta.4 <构建使用的Core完整SHA>
+node v2/prepare.cjs <下载目录> <输出目录> 2.0.0-beta.5 <构建使用的Core完整SHA>
 ```
 
-5. 仅在安装验证通过后，用输出中各产品的中文说明、文件和 SHA256SUMS 创建对应提交的 GitHub Pre-release。标签使用 desktop-v2.0.0-beta.4，禁止标记为 Latest。发布前核对草稿附件摘要。公开下载回读后才将 beta.json 写入 HD 的 plugins/v2/ 目录。保持旧版 latest.yml、稳定索引和 npm latest 不变。
+5. 仅在安装验证通过后，用输出中各产品的中文说明、文件和 SHA256SUMS 创建对应提交的 GitHub Pre-release。标签使用 desktop-v2.0.0-beta.5，禁止标记为 Latest。发布前核对草稿附件摘要。公开下载回读后才将 beta.json 写入 HD 的 plugins/v2/ 目录。保持旧版 latest.yml、稳定索引和 npm latest 不变。
+

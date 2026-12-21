@@ -6,7 +6,8 @@ param(
     [switch] $Bootstrap,
     [switch] $DryRun,
     [string] $RustBin,
-    [switch] $UpdaterArtifacts
+    [switch] $UpdaterArtifacts,
+    [string] $Version = '2.0.0-beta.5'
 )
 
 Set-StrictMode -Version Latest
@@ -172,7 +173,7 @@ if ($Stage -in 'All','Core') {
 if ($Stage -in 'All','Terminal') {
     Invoke-BuildStep 'harness-terminal' 'go.exe' @('test','-count=1','./...')
     if (-not $DryRun) { [void][IO.Directory]::CreateDirectory($candidate) }
-    Invoke-BuildStep 'harness-terminal' 'go.exe' @('build','-trimpath','-ldflags','-s -w -X main.version=2.0.0-beta.4','-o',(Join-Path $candidate 'hmck.exe'),'.')
+    Invoke-BuildStep 'harness-terminal' 'go.exe' @('build','-trimpath','-ldflags',"-s -w -X main.version=$Version",'-o',(Join-Path $candidate 'hmck.exe'),'.')
 }
 if ($Stage -in 'All','Plugins') {
     foreach ($id in $plugins) {
