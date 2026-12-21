@@ -7,6 +7,7 @@ param(
     [switch] $DryRun,
     [string] $RustBin,
     [switch] $UpdaterArtifacts,
+    [string[]] $UpdaterApps = @('harness-desk', 'harness-sessions'),
     [string] $Version = '2.0.1'
 )
 
@@ -210,7 +211,8 @@ if ($Stage -in 'All','Desk') {
 if ($Stage -in 'All','Installers') {
     $sign = $UpdaterArtifacts.IsPresent
     if ($sign) {
-        foreach ($app in $apps) {
+        foreach ($app in $UpdaterApps) {
+            if ($app -notin $apps) { throw "Unknown updater app: $app" }
             $secretName = 'TAURI_SIGNING_PRIVATE_KEY_' + $app.Replace('-', '_').ToUpperInvariant()
             if (-not [Environment]::GetEnvironmentVariable($secretName) -and -not $env:TAURI_SIGNING_PRIVATE_KEY) {
                 throw "UpdaterArtifacts requires $secretName in the release environment."
@@ -223,7 +225,7 @@ if ($Stage -in 'All','Installers') {
         $override = @{
             bundle = @{
                 useLocalToolsDir = $true
-                createUpdaterArtifacts = $sign
+                createUpdaterArtifacts = $sign -and ($UpdaterApps -contains $id)
                 windows = @{ nsis = @{ installMode = 'currentUser' } }
             }
         } | ConvertTo-Json -Depth 5
