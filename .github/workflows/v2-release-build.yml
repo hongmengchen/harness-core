@@ -58,13 +58,27 @@ jobs:
           }
       - name: Build signed v2 candidate
         run: |
+          function Normalize-SigningSecret([string] $value) {
+            if (-not $value) { return $value }
+            $normalized = $value.Trim()
+            if ($normalized.Contains('\n')) {
+              $normalized = $normalized.Replace('\r\n', "`n").Replace('\n', "`n")
+            }
+            return $normalized
+          }
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK -or -not $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS) { throw 'Required Tauri signing secrets are not available to this workflow.' }
-          foreach ($entry in @{
-            'harness-desk' = $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK
-            'harness-sessions' = $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS
-          }.GetEnumerator()) {
+          $signingSecrets = @{
+            'harness-desk' = Normalize-SigningSecret $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK
+            'harness-sessions' = Normalize-SigningSecret $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS
+          }
+          $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK = $signingSecrets['harness-desk']
+          $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS = $signingSecrets['harness-sessions']
+          foreach ($entry in $signingSecrets.GetEnumerator()) {
+            $lineCount = @($entry.Value -split "`n").Count
+            $hasMinisignHeader = $entry.Value -match '(?im)^untrusted comment:'
+            Write-Host "$($entry.Key) signing key: $lineCount lines, minisign-header=$hasMinisignHeader"
             if ($entry.Value -notmatch '(?im)(minisign )?(encrypted )?secret key') {
-              throw "TAURI signing secret for $($entry.Key) is not a minisign private key. Use the .key file contents, not the .pub file or a path."
+              throw "TAURI signing secret for $($entry.Key) is not a minisign private key. Use the complete .key file contents, not the .pub file, a path, or only the base64 line."
             }
           }
           rustup target add wasm32-unknown-unknown

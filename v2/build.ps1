@@ -25,7 +25,20 @@ $desktop = @('git-branch-manager', 'harness-sessions', 'skill-stats')
 $plugins = $desktop + @('argo-token', 'kube-token', 'npm-token')
 $apps = @('harness-desk') + $desktop
 
-function Set-BuildEnvironment([Diagnostics.ProcessStartInfo] $Info) {
+function Normalize-SigningSecret([string] $Value) {
+    if (-not $Value) { return $Value }
+    $normalized = $Value.Trim()
+    # GitHub secret editors and copy/paste tools can preserve literal escape
+    # sequences instead of line breaks. Tauri expects the original key file
+    # format, so normalize only those separators before writing the isolated
+    # key file.
+    if ($normalized.Contains('\n')) {
+        $normalized = $normalized.Replace('\r\n', "`n").Replace('\n', "`n")
+    }
+    return $normalized
+}
+
+function Set-BuildEnvironment([Diagnostics.ProcessStartInfo] $Info, [string] $Directory) {
     # Never mutate the caller's profile, npm configuration or signing environment.
     $vars = $Info.Environment
     $vars.Clear()
@@ -67,8 +80,8 @@ function Set-BuildEnvironment([Diagnostics.ProcessStartInfo] $Info) {
     $vars['NPM_CONFIG_UPDATE_NOTIFIER'] = 'false'
     $vars['ELECTRON_SKIP_BINARY_DOWNLOAD'] = '1'
     $secretName = 'TAURI_SIGNING_PRIVATE_KEY_' + $Directory.Replace('-', '_').ToUpperInvariant()
-    $signingKey = [Environment]::GetEnvironmentVariable($secretName)
-    if (-not $signingKey) { $signingKey = $env:TAURI_SIGNING_PRIVATE_KEY }
+    $signingKey = Normalize-SigningSecret ([Environment]::GetEnvironmentVariable($secretName))
+    if (-not $signingKey) { $signingKey = Normalize-SigningSecret $env:TAURI_SIGNING_PRIVATE_KEY }
     if ($signingKey) {
         if (Test-Path -LiteralPath $signingKey -PathType Leaf) {
             $keyPath = $signingKey
@@ -109,7 +122,7 @@ function Invoke-BuildStep([string] $Directory, [string] $Tool, [string[]] $Argum
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $info.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
-    Set-BuildEnvironment $info
+    Set-BuildEnvironment $info $Directory
     if ($RustBin -and $Tool -in @('cargo.exe','rustc.exe')) {
         $executable = Join-Path $RustBin $Tool
         if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
