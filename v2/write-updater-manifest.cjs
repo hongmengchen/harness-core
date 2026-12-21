@@ -48,7 +48,8 @@ const manifest = {
   platforms: {
     'windows-x86_64': {
       signature,
-      url: `https://github.com/${repo}/releases/download/v${version}/${encodeURIComponent(installer)}`,
+      // GitHub CLI normalizes spaces in release asset names to dots.
+      url: `https://github.com/${repo}/releases/download/v${version}/${encodeURIComponent(installer.replaceAll(' ', '.'))}`,
     },
   },
 }

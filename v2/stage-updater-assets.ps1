@@ -28,8 +28,10 @@ foreach ($id in $apps.Keys) {
     $manifest = Get-Item -LiteralPath (Join-Path $bundle ($id + '-latest.json')) -ErrorAction Stop
     $dir = Join-Path $OutputDir $id
     [void][IO.Directory]::CreateDirectory($dir)
-    Copy-Item -LiteralPath $installer.FullName -Destination $dir
-    Copy-Item -LiteralPath $signature.FullName -Destination $dir
+    $publishedInstallerName = $installer.Name.Replace(' ', '.')
+    $publishedSignatureName = ($signature.Name).Replace(' ', '.')
+    Copy-Item -LiteralPath $installer.FullName -Destination (Join-Path $dir $publishedInstallerName)
+    Copy-Item -LiteralPath $signature.FullName -Destination (Join-Path $dir $publishedSignatureName)
     Copy-Item -LiteralPath $manifest.FullName -Destination (Join-Path $dir 'latest.json')
 
     $lines = foreach ($file in Get-ChildItem -LiteralPath $dir -File | Sort-Object Name) {
