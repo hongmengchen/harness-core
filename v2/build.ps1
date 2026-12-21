@@ -5,7 +5,8 @@ param(
     [string] $Stage = 'All',
     [switch] $Bootstrap,
     [switch] $DryRun,
-    [string] $RustBin
+    [string] $RustBin,
+    [switch] $UpdaterArtifacts
 )
 
 Set-StrictMode -Version Latest
@@ -63,6 +64,8 @@ function Set-BuildEnvironment([Diagnostics.ProcessStartInfo] $Info) {
     $vars['NPM_CONFIG_GLOBALCONFIG'] = Join-Path $work 'home/global.npmrc'
     $vars['NPM_CONFIG_UPDATE_NOTIFIER'] = 'false'
     $vars['ELECTRON_SKIP_BINARY_DOWNLOAD'] = '1'
+    if ($env:TAURI_SIGNING_PRIVATE_KEY) { $vars['TAURI_SIGNING_PRIVATE_KEY'] = $env:TAURI_SIGNING_PRIVATE_KEY }
+    if ($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { $vars['TAURI_SIGNING_PRIVATE_KEY_PASSWORD'] = $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD }
     $vars['GIT_CONFIG_NOSYSTEM'] = '1'
     $vars['GIT_CONFIG_GLOBAL'] = Join-Path $work 'home/.gitconfig'
     $vars['GIT_TERMINAL_PROMPT'] = '0'
@@ -135,8 +138,11 @@ function Initialize-NodeProject([string] $Directory) {
 if (-not $DryRun -and (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64')) {
     throw 'This build requires Windows x64.'
 }
-foreach ($repo in $plugins + @('harness-core','harness-desk','harness-terminal')) {
+foreach ($repo in $plugins + @('harness-core','harness-desk')) {
     if (-not (Test-Path -LiteralPath (Join-Path $root $repo) -PathType Container)) { throw "Missing checkout: $repo" }
+}
+if ($Stage -in 'All','Terminal' -and -not (Test-Path -LiteralPath (Join-Path $root 'harness-terminal') -PathType Container)) {
+    throw 'Missing checkout: harness-terminal (required by the Terminal stage)'
 }
 if (-not $DryRun -and $Stage -in 'All','Plugins','Installers') {
         if ($RustBin) {
@@ -195,10 +201,21 @@ if ($Stage -in 'All','Desk') {
     Invoke-BuildStep 'harness-desk' 'node.exe' @($packer,'harness-desk',$candidate)
 }
 if ($Stage -in 'All','Installers') {
+    $sign = $UpdaterArtifacts.IsPresent
+    if ($sign -and -not $env:TAURI_SIGNING_PRIVATE_KEY) {
+        throw 'UpdaterArtifacts requires TAURI_SIGNING_PRIVATE_KEY in the release environment.'
+    }
     Write-Host "Tauri override: $bundleConfig (useLocalToolsDir=true, NSIS currentUser)"
     if (-not $DryRun) {
         [void][IO.Directory]::CreateDirectory($work)
-        Set-Content -LiteralPath $bundleConfig -Encoding utf8NoBOM -Value '{"bundle":{"useLocalToolsDir":true,"windows":{"nsis":{"installMode":"currentUser"}}}}'
+        $override = @{
+            bundle = @{
+                useLocalToolsDir = $true
+                createUpdaterArtifacts = $sign
+                windows = @{ nsis = @{ installMode = 'currentUser' } }
+            }
+        } | ConvertTo-Json -Depth 5
+        Set-Content -LiteralPath $bundleConfig -Encoding utf8NoBOM -Value $override
     }
     foreach ($id in $apps) {
         $config = Get-Content -Raw -LiteralPath (Join-Path $root "$id/src-tauri/tauri.conf.json") | ConvertFrom-Json

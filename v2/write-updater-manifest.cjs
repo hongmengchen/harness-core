@@ -1,0 +1,47 @@
+'use strict'
+
+// Create the static manifest consumed by tauri-plugin-updater. The installer
+// and its detached signature are produced by the official Tauri build. This
+// script only reads those files and writes JSON, so it never handles a private
+// signing key.
+const fs = require('node:fs')
+const path = require('node:path')
+
+const [id, version, artifactDir, notesFile] = process.argv.slice(2)
+if (!id || !version || !artifactDir) {
+  console.error('usage: node v2/write-updater-manifest.cjs <id> <version> <artifact-dir> [notes-file]')
+  process.exit(2)
+}
+
+const repo = `hongmengchen/${id}`
+const files = fs.readdirSync(artifactDir)
+const installer = files.find(name => /setup\.exe$/i.test(name))
+if (!installer) throw new Error(`signed NSIS installer not found in ${artifactDir}`)
+
+const signatureName = files.find(name =>
+  name === `${installer}.sig` || name === installer.replace(/\.exe$/i, '.sig'),
+)
+if (!signatureName) throw new Error(`signature for ${installer} not found in ${artifactDir}`)
+
+const signature = fs.readFileSync(path.join(artifactDir, signatureName), 'utf8').trim()
+if (!signature) throw new Error(`signature for ${installer} is empty`)
+
+const notes = notesFile && fs.existsSync(notesFile)
+  ? fs.readFileSync(notesFile, 'utf8').trim()
+  : `请查看 ${repo} 的 GitHub Release 说明。`
+
+const manifest = {
+  version,
+  notes,
+  pub_date: new Date().toISOString(),
+  platforms: {
+    'windows-x86_64': {
+      signature,
+      url: `https://github.com/${repo}/releases/download/v${version}/${encodeURIComponent(installer)}`,
+    },
+  },
+}
+
+const output = path.join(artifactDir, 'latest.json')
+fs.writeFileSync(output, `${JSON.stringify(manifest, null, 2)}\n`)
+console.log(`wrote ${output}`)

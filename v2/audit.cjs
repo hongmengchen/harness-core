@@ -42,8 +42,11 @@ assert.equal(apps.size,4)
 const identifiers=new Set(),revisions=new Set()
 for(const id of apps){
  const config=read(path.join(root,id,'src-tauri/tauri.conf.json'))
- assert.equal(typeof config.plugins?.updater?.pubkey,'string','Tauri requires an updater config even when online updates are disabled')
- assert.deepEqual(config.plugins.updater.endpoints,[])
+ const updater=config.plugins?.updater
+ assert.ok(typeof updater?.pubkey==='string'&&updater.pubkey.length>40,'Tauri updater public key is required')
+ assert.ok(Array.isArray(updater.endpoints)&&updater.endpoints.length===1,'Tauri updater requires one static endpoint')
+ assert.match(updater.endpoints[0],/^https:\/\/github\.com\/hongmengchen\/[a-z0-9-]+\/releases\/latest\/download\/latest\.json$/,'Updater endpoint must use the official GitHub latest manifest')
+ assert.equal(config.bundle.createUpdaterArtifacts,true,'Release builds must create signed updater artifacts')
  assert.equal(config.bundle.windows.nsis.installMode,'currentUser')
  assert.ok(config.identifier.includes('.v2.'))
  identifiers.add(config.identifier)

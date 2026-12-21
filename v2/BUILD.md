@@ -80,7 +80,21 @@ cargo test --manifest-path ./harness-desk/src-tauri/Cargo.toml --locked --test w
 - 界面测试需要 HD 的 v2-ui 依赖和本机 Edge 或 Chrome。该测试运行真实 Go 程序，模拟原生传输。隐藏窗口测试使用 WebView2 和原生通信，数据由 Rust 固定样本提供。两组测试的验证范围互补。
 - audit 检查四个 Cargo.lock 指向同一 Core Git 提交，比对 UI、独立工具与内置插件，核对协议、安装标识和安装范围，并输出 candidate/SHA256SUMS。调试包可将安装包目录改为实际的 target/debug/bundle/nsis。它没有解包或运行安装程序。
 - Core 工作流 v2-integration.yml 从 main 手动触发。输入 revisions 为八款产品的仓库名到已审核 40 位提交 SHA 的 JSON 映射，Core 由工作流提交锁定。使用只读权限，输出候选构建和 revisions.json，不负责发布。重构分支变更 v2/revisions.json 时也会自动构建。
-- 本轮版本为 2.0.0-beta.4。HD 候选版本可从自带目录安装三款凭据工具。远程测试索引使用 plugins/v2/beta.json，稳定版使用 plugins/v2/stable.json。不能把候选包写入 v1 索引。未注入 HD_UPDATE_PUBKEY 与 HD_UPDATE_ENDPOINT 时关闭在线宿主升级。
+- Tauri updater 使用每个应用自己的公钥和 GitHub `releases/latest/download/latest.json` 清单。私钥只允许出现在发布环境的 `TAURI_SIGNING_PRIVATE_KEY` 中。普通本地构建会生成安装包但跳过签名更新产物，发布构建传 `-UpdaterArtifacts` 后才会生成签名文件。
+
+### 应用内更新发布
+
+四个 Tauri 应用都使用 semver 版本号。首次安装 `2.0.0-beta.4` 的用户需要手动安装一次带签名更新配置的版本，之后可在设置或托盘菜单中检查更新，下载并安装下一个版本，不需要再次打开安装包。正式版本使用 `2.0.0`、`2.0.1` 这样的稳定版本号，预览版本使用 `2.0.0-beta.5` 这样的 prerelease 版本号。
+
+发布环境需要为对应仓库设置 `TAURI_SIGNING_PRIVATE_KEY`，其值是本机密钥目录中的对应 `.key` 文件内容。不要把私钥提交到仓库，也不要把私钥写入日志。构建签名安装包后，使用以下脚本生成同目录的 `latest.json`，再把安装包、`.sig` 和 `latest.json` 一起上传到对应的 GitHub Release。
+
+```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content $keyFile -Raw
+pwsh.exe -NoProfile -File .\harness-core\v2\build.ps1 -Stage Installers -UpdaterArtifacts
+node .\harness-core\v2\write-updater-manifest.cjs harness-desk 2.0.0 .\target\v2-local\rust\x86_64-pc-windows-msvc\release\bundle\nsis .\release-notes.md
+```
+
+`latest.json` 中的签名由 Tauri 校验，更新器只接受与应用内公钥匹配的产物。GitHub Release 的资产名必须与清单中的 URL 完全一致。
 
 ## 预览分发
 

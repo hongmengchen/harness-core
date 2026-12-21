@@ -355,22 +355,14 @@ async fn hd_route(
 async fn hd_update(window: WebviewWindow) -> R<String> {
     trusted(&window)?;
     use tauri_plugin_updater::UpdaterExt;
-    let (Some(key), Some(url)) = (
-        option_env!("HD_UPDATE_PUBKEY"),
-        option_env!("HD_UPDATE_ENDPOINT"),
-    ) else {
-        return Ok("当前为本地候选构建，未配置签名更新源。".into());
-    };
-    if !url.starts_with("https://") {
-        return Err("更新源无效".into());
-    }
+    // The public key and endpoint belong to the application that owns this
+    // window. Keeping them in tauri.conf.json makes local, CI and installed
+    // builds use the same signed update contract. The private signing key is
+    // supplied only to the release environment by TAURI_SIGNING_PRIVATE_KEY.
     let updater = window
         .updater_builder()
-        .pubkey(key)
-        .endpoints(vec![url.parse().map_err(err)?])
-        .map_err(err)?
         .build()
-        .map_err(err)?;
+        .map_err(|error| format!("更新配置无效：{error}"))?;
     let Some(update) = updater.check().await.map_err(err)? else {
         return Ok("已经是最新版本".into());
     };
