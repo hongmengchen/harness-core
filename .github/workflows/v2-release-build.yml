@@ -76,9 +76,10 @@ jobs:
           foreach ($entry in $signingSecrets.GetEnumerator()) {
             $lineCount = @($entry.Value -split "`n").Count
             $hasMinisignHeader = $entry.Value -match '(?im)^untrusted comment:'
-            Write-Host "$($entry.Key) signing key: $lineCount lines, minisign-header=$hasMinisignHeader"
-            if ($entry.Value -notmatch '(?im)(minisign )?(encrypted )?secret key') {
-              throw "TAURI signing secret for $($entry.Key) is not a minisign private key. Use the complete .key file contents, not the .pub file, a path, or only the base64 line."
+            $isSingleLineTauriKey = $entry.Value -match '^[A-Za-z0-9+/]{300,}={0,2}$'
+            Write-Host "$($entry.Key) signing key: $lineCount lines, minisign-header=$hasMinisignHeader, tauri-base64=$isSingleLineTauriKey"
+            if (-not $hasMinisignHeader -and -not $isSingleLineTauriKey) {
+              throw "TAURI signing secret for $($entry.Key) is not a supported private key format. Use the complete .key file contents, including a single-line Tauri Base64 key or the full minisign text format."
             }
           }
           rustup target add wasm32-unknown-unknown
