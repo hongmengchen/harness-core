@@ -80,17 +80,17 @@ cargo test --manifest-path ./harness-desk/src-tauri/Cargo.toml --locked --test w
 - 界面测试需要 HD 的 v2-ui 依赖和本机 Edge 或 Chrome。该测试运行真实 Go 程序，模拟原生传输。隐藏窗口测试使用 WebView2 和原生通信，数据由 Rust 固定样本提供。两组测试的验证范围互补。
 - audit 检查四个 Cargo.lock 指向同一 Core Git 提交，比对 UI、独立工具与内置插件，核对协议、安装标识和安装范围，并输出 candidate/SHA256SUMS。调试包可将安装包目录改为实际的 target/debug/bundle/nsis。它没有解包或运行安装程序。
 - Core 工作流 v2-integration.yml 从 main 手动触发。输入 revisions 为八款产品的仓库名到已审核 40 位提交 SHA 的 JSON 映射，Core 由工作流提交锁定。使用只读权限，输出候选构建和 revisions.json，不负责发布。重构分支变更 v2/revisions.json 时也会自动构建。
-- Tauri updater 使用每个应用自己的公钥和 GitHub `releases/latest/download/latest.json` 清单。私钥只允许出现在发布环境的 `TAURI_SIGNING_PRIVATE_KEY` 中。普通本地构建会生成安装包但跳过签名更新产物，发布构建传 `-UpdaterArtifacts` 后才会生成签名文件。
+- Tauri updater 使用每个应用自己的公钥和 GitHub `releases/latest/download/latest.json` 清单。私钥只允许出现在发布环境中，四个仓库分别使用 `TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK`、`TAURI_SIGNING_PRIVATE_KEY_GIT_BRANCH_MANAGER`、`TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS` 和 `TAURI_SIGNING_PRIVATE_KEY_SKILL_STATS`。普通本地构建会生成安装包但跳过签名更新产物，发布构建传 `-UpdaterArtifacts` 后才会生成签名文件。
 
 ### 应用内更新发布
 
 四个 Tauri 应用都使用 semver 版本号。首次安装 `2.0.0-beta.5` 的用户需要手动安装一次带签名更新配置的版本，之后可在设置或托盘菜单中检查更新，下载并安装下一个版本，不需要再次打开安装包。正式版本使用 `2.0.0`、`2.0.1` 这样的稳定版本号，预览版本使用 `2.0.0-beta.5` 这样的 prerelease 版本号。
 
-发布环境需要为对应仓库设置 `TAURI_SIGNING_PRIVATE_KEY`，其值是本机密钥目录中的对应 `.key` 文件内容。不要把私钥提交到仓库，也不要把私钥写入日志。构建签名安装包后，使用以下脚本生成同目录的 `latest.json`，再把安装包、`.sig` 和 `latest.json` 一起上传到对应的 GitHub Release。
+发布环境需要为对应仓库设置上面对应的私钥密钥，其值是本机密钥目录中的对应 `.key` 文件内容。不要把私钥提交到仓库，也不要把私钥写入日志。构建签名安装包后，使用以下脚本生成同目录的 `latest.json`，再把安装包、`.sig` 和 `latest.json` 一起上传到对应的 GitHub Release。稳定版使用 `2.0.0`、`2.0.1` 这类 SemVer 版本，预览版使用 `2.1.0-beta.1` 这类带预发布标识的版本。
 
 ```powershell
-$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content $keyFile -Raw
-pwsh.exe -NoProfile -File .\harness-core\v2\build.ps1 -Stage Installers -UpdaterArtifacts
+$env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK = Get-Content $keyFile -Raw
+pwsh.exe -NoProfile -File .\harness-core\v2\build.ps1 -Stage Installers -UpdaterArtifacts -Version 2.0.0
 node .\harness-core\v2\write-updater-manifest.cjs harness-desk 2.0.0 .\target\v2-local\rust\x86_64-pc-windows-msvc\release\bundle\nsis .\release-notes.md
 ```
 
@@ -108,4 +108,3 @@ node v2/prepare.cjs <下载目录> <输出目录> 2.0.0-beta.5 <构建使用的C
 ```
 
 5. 仅在安装验证通过后，用输出中各产品的中文说明、文件和 SHA256SUMS 创建对应提交的 GitHub Pre-release。标签使用 desktop-v2.0.0-beta.5，禁止标记为 Latest。发布前核对草稿附件摘要。公开下载回读后才将 beta.json 写入 HD 的 plugins/v2/ 目录。保持旧版 latest.yml、稳定索引和 npm latest 不变。
-
