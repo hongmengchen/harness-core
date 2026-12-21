@@ -245,21 +245,21 @@ if ($Stage -in 'All','Installers') {
         }
     }
     Write-Host "Tauri override: $bundleConfig (useLocalToolsDir=true, NSIS currentUser)"
-    if (-not $DryRun) {
-        [void][IO.Directory]::CreateDirectory($work)
-        $override = @{
-            bundle = @{
-                useLocalToolsDir = $true
-                createUpdaterArtifacts = $sign -and ($UpdaterApps -contains $id)
-                windows = @{ nsis = @{ installMode = 'currentUser' } }
-            }
-        } | ConvertTo-Json -Depth 5
-        Set-Content -LiteralPath $bundleConfig -Encoding utf8NoBOM -Value $override
-    }
     foreach ($id in $apps) {
         $config = Get-Content -Raw -LiteralPath (Join-Path $root "$id/src-tauri/tauri.conf.json") | ConvertFrom-Json
         if ($config.bundle.windows.nsis.installMode -cne 'currentUser') {
             throw "[$id] Expected bundle.windows.nsis.installMode=currentUser"
+        }
+        if (-not $DryRun) {
+            [void][IO.Directory]::CreateDirectory($work)
+            $override = @{
+                bundle = @{
+                    useLocalToolsDir = $true
+                    createUpdaterArtifacts = $sign -and ($UpdaterApps -contains $id)
+                    windows = @{ nsis = @{ installMode = 'currentUser' } }
+                }
+            } | ConvertTo-Json -Depth 5
+            Set-Content -LiteralPath $bundleConfig -Encoding utf8NoBOM -Value $override
         }
         Write-Host "[$id] NSIS currentUser"
         Invoke-BuildStep $id $tauri @('build','--ci','--bundles','nsis','--target',$target,'--config',$bundleConfig,'--','--locked')
