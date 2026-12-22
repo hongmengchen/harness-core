@@ -214,8 +214,9 @@ if (-not $singleTarget -and $Stage -in 'All','Core') {
     Invoke-BuildStep 'harness-core' 'npm.cmd' @('test')
     Invoke-BuildStep 'harness-core' 'go.exe' @('test','-count=1','./...')
 } elseif ($singleTarget -and ($selectedPlugins.Count -gt 0 -or $selectedApps.Count -gt 0) -and $Stage -in 'All','Plugins','Desk','Installers') {
-    # pack.cjs (adm-zip) and Tauri CLI live in harness-core/node_modules.
+    # pack.cjs (adm-zip, dist/manifest-v2.cjs) and Tauri CLI live in harness-core.
     Initialize-NodeProject 'harness-core'
+    Invoke-BuildStep 'harness-core' 'npm.cmd' @('run','build')
 }
 if (($Target -eq 'all' -and $Stage -in 'All','Terminal') -or $Target -eq 'harness-terminal') {
     Invoke-BuildStep 'harness-terminal' 'go.exe' @('test','-count=1','./...')
