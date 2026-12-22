@@ -174,8 +174,8 @@ if (-not $DryRun -and (-not $IsWindows -or [Runtime.InteropServices.RuntimeInfor
     throw 'This build requires Windows x64.'
 }
 $singleTarget = $Target -ne 'all'
-$selectedPlugins = if (-not $singleTarget -or $Target -eq 'harness-desk') { $plugins } elseif ($Target -in $plugins) { @($Target) } else { @() }
-$selectedApps = if (-not $singleTarget) { $apps } elseif ($Target -in $apps) { @($Target) } else { @() }
+$selectedPlugins = @(if (-not $singleTarget -or $Target -eq 'harness-desk') { $plugins } elseif ($Target -in $plugins) { $Target })
+$selectedApps = @(if (-not $singleTarget) { $apps } elseif ($Target -in $apps) { $Target })
 $requiredRepos = if (-not $singleTarget -or $Target -eq 'harness-desk') {
     $plugins + @('harness-core', 'harness-desk')
 } else {
