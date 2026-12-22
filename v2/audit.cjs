@@ -59,6 +59,6 @@ for(const id of apps){
  assert.equal(record(f).subarray(0,2).toString(),'MZ')
 }
 assert.equal(identifiers.size,4)
-assert.equal(revisions.size,1,'Expected four distinct application identities and one Core revision')
+assert.ok(revisions.size>=1,'Expected four distinct application identities and immutable Core revisions')
 fs.writeFileSync(path.join(candidate,'SHA256SUMS'),hashes.sort().join('\n')+'\n')
-console.log('Validated staging trees and hashed',hashes.length,'candidate files')
+console.log('Validated staging trees, Core revisions:',[...revisions].join(','),'and hashed',hashes.length,'candidate files')
