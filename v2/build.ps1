@@ -213,6 +213,9 @@ if (-not $singleTarget -and $Stage -in 'All','Core') {
     # The test script runs npm run build first, producing dist/{worker,service}.cjs.
     Invoke-BuildStep 'harness-core' 'npm.cmd' @('test')
     Invoke-BuildStep 'harness-core' 'go.exe' @('test','-count=1','./...')
+} elseif ($singleTarget -and ($selectedPlugins.Count -gt 0 -or $selectedApps.Count -gt 0) -and $Stage -in 'All','Plugins','Desk','Installers') {
+    # pack.cjs (adm-zip) and Tauri CLI live in harness-core/node_modules.
+    Initialize-NodeProject 'harness-core'
 }
 if (($Target -eq 'all' -and $Stage -in 'All','Terminal') -or $Target -eq 'harness-terminal') {
     Invoke-BuildStep 'harness-terminal' 'go.exe' @('test','-count=1','./...')
