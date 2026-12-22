@@ -22,7 +22,7 @@ $tauri = Join-Path $core 'node_modules/.bin/tauri.cmd'
 $candidate = Join-Path $root 'candidate'
 $work = Join-Path $root 'target/v2-local'
 $bundleConfig = Join-Path $work 'nsis.json'
-$target = 'x86_64-pc-windows-msvc'
+$rustTarget = 'x86_64-pc-windows-msvc'
 $desktop = @('git-branch-manager', 'harness-sessions', 'skill-stats')
 $plugins = $desktop + @('argo-token', 'kube-token', 'npm-token')
 $apps = @('harness-desk') + $desktop
@@ -196,7 +196,7 @@ if (-not $DryRun -and $Stage -in 'All','Plugins','Installers') {
             # Invoke the installed compiler directly. Avoid a rustup proxy trying
             # to install a toolchain into the isolated home on first use.
             $rustup = $env:RUSTUP_HOME ?? (Join-Path $env:USERPROFILE '.rustup')
-            $stable = Join-Path $rustup "toolchains/stable-$target/bin"
+            $stable = Join-Path $rustup "toolchains/stable-$rustTarget/bin"
             if (Test-Path -LiteralPath (Join-Path $stable 'cargo.exe')) { $RustBin = $stable }
         }
         if ($RustBin) {
@@ -227,8 +227,8 @@ if ($selectedPlugins.Count -gt 0 -and $Stage -in 'All','Plugins') {
             Invoke-BuildStep $id 'npm.cmd' @('run','plugin')
             $nativeManifest = Join-Path $root "$id/native/Cargo.toml"
             if (Test-Path -LiteralPath $nativeManifest) {
-                Invoke-BuildStep $id 'cargo.exe' @('build','--release','--locked','--manifest-path',$nativeManifest,'--target',$target)
-                $nativeSource = Join-Path $work "rust/$target/release/$id-native.exe"
+                Invoke-BuildStep $id 'cargo.exe' @('build','--release','--locked','--manifest-path',$nativeManifest,'--target',$rustTarget)
+                $nativeSource = Join-Path $work "rust/$rustTarget/release/$id-native.exe"
                 if (-not (Test-Path -LiteralPath $nativeSource -PathType Leaf)) { throw "[$id] Rust native binary missing" }
                 $nativeDist = Join-Path $root "$id/native/dist"
                 [void][IO.Directory]::CreateDirectory($nativeDist)
@@ -277,8 +277,8 @@ if ($selectedApps.Count -gt 0 -and $Stage -in 'All','Installers') {
             Set-Content -LiteralPath $bundleConfig -Encoding utf8NoBOM -Value $override
         }
         Write-Host "[$id] NSIS currentUser"
-        Invoke-BuildStep $id $tauri @('build','--ci','--bundles','nsis','--target',$target,'--config',$bundleConfig,'--','--locked')
+        Invoke-BuildStep $id $tauri @('build','--ci','--bundles','nsis','--target',$rustTarget,'--config',$bundleConfig,'--','--locked')
     }
-    Write-Host "NSIS: $(Join-Path $work "rust/$target/release/bundle/nsis")"
+    Write-Host "NSIS: $(Join-Path $work "rust/$rustTarget/release/bundle/nsis")"
 }
 if ($DryRun) { Write-Host 'Dry run only. No commands executed or files written.' }
