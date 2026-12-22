@@ -6,14 +6,29 @@ on:
       version:
         description: "Stable v2 version to build"
         required: true
-        default: "2.0.1"
+        default: "2.0.3"
         type: string
+      target:
+        description: "Target app/plugin to build ('all' for full release + cross-repo audit)"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - harness-sessions
+          - git-branch-manager
+          - skill-stats
+          - harness-desk
+          - harness-terminal
+          - argo-token
+          - kube-token
+          - npm-token
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-v2-release-${{ inputs.version }}
+  group: desktop-v2-release-${{ inputs.target }}-${{ inputs.version }}
   cancel-in-progress: false
 
 jobs:
@@ -25,6 +40,7 @@ jobs:
         shell: pwsh
     env:
       VERSION: ${{ inputs.version }}
+      TARGET: ${{ inputs.target || 'all' }}
       TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK }}
       TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD_HARNESS_DESK: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_HARNESS_DESK }}
@@ -45,7 +61,8 @@ jobs:
       - name: Fetch reviewed revisions
         run: |
           $pins = Get-Content harness-core/v2/revisions.json -Raw | ConvertFrom-Json -AsHashtable
-          $ids = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token'
+          $allIds = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token'
+          $ids = if ($env:TARGET -eq 'all' -or $env:TARGET -eq 'harness-desk') { $allIds } else { @($env:TARGET) }
           git config --global core.longpaths true
           foreach ($id in $ids) {
             $rev = $pins[$id]
@@ -56,6 +73,34 @@ jobs:
             git -C $id checkout --detach FETCH_HEAD
             if ($LASTEXITCODE -or (git -C $id rev-parse HEAD) -cne $rev) { throw "Wrong revision for $id" }
           }
+      - name: Cache Cargo registry & git (isolated target/v2-local)
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/v2-local/cargo/registry/index
+            target/v2-local/cargo/registry/cache
+            target/v2-local/cargo/git/db
+          key: v2-cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            v2-cargo-${{ runner.os }}-
+      - name: Cache Go modules & build cache (isolated target/v2-local)
+        if: ${{ (inputs.target || 'all') == 'all' || (inputs.target || 'all') == 'harness-terminal' || (inputs.target || 'all') == 'argo-token' || (inputs.target || 'all') == 'kube-token' || (inputs.target || 'all') == 'npm-token' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/v2-local/go/pkg/mod
+            target/v2-local/go-build
+          key: v2-go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            v2-go-${{ runner.os }}-
+      - name: Cache npm cache (isolated target/v2-local)
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/v2-local/npm
+          key: v2-npm-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            v2-npm-${{ runner.os }}-
       - name: Build signed v2 candidate
         run: |
           function Normalize-SigningSecret([string] $value) {
@@ -66,13 +111,19 @@ jobs:
             }
             return $normalized
           }
-          if (-not $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK -or -not $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS) { throw 'Required Tauri signing secrets are not available to this workflow.' }
-          $signingSecrets = @{
-            'harness-desk' = Normalize-SigningSecret $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK
-            'harness-sessions' = Normalize-SigningSecret $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS
+          $needUpdaterApps = @()
+          if ($env:TARGET -in 'all','harness-desk') { $needUpdaterApps += 'harness-desk' }
+          if ($env:TARGET -in 'all','harness-sessions') { $needUpdaterApps += 'harness-sessions' }
+
+          $signingSecrets = @{}
+          foreach ($appId in $needUpdaterApps) {
+            $envName = 'TAURI_SIGNING_PRIVATE_KEY_' + $appId.Replace('-', '_').ToUpperInvariant()
+            $raw = [Environment]::GetEnvironmentVariable($envName)
+            if (-not $raw) { throw "Required Tauri signing secret $envName is not available to this workflow." }
+            $norm = Normalize-SigningSecret $raw
+            $signingSecrets[$appId] = $norm
+            [Environment]::SetEnvironmentVariable($envName, $norm)
           }
-          $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK = $signingSecrets['harness-desk']
-          $env:TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS = $signingSecrets['harness-sessions']
           foreach ($entry in $signingSecrets.GetEnumerator()) {
             $lineCount = @($entry.Value -split "`n").Count
             $hasMinisignHeader = $entry.Value -match '(?im)^untrusted comment:'
@@ -85,37 +136,54 @@ jobs:
           rustup target add wasm32-unknown-unknown
           if ($LASTEXITCODE) { throw 'Missing WASM target' }
           $cargo = Split-Path (rustup which cargo)
-          ./harness-core/v2/build.ps1 -Bootstrap -RustBin $cargo -UpdaterArtifacts -UpdaterApps @('harness-desk','harness-sessions') -Version $env:VERSION
-          node harness-core/v2/audit.cjs target/v2-local/rust/x86_64-pc-windows-msvc/release/bundle/nsis
+          $buildArgs = @{
+            Bootstrap = $true
+            RustBin = $cargo
+            Target = $env:TARGET
+            Version = $env:VERSION
+          }
+          if ($needUpdaterApps.Count -gt 0) {
+            $buildArgs['UpdaterArtifacts'] = $true
+            $buildArgs['UpdaterApps'] = $needUpdaterApps
+          }
+          ./harness-core/v2/build.ps1 @buildArgs
           $bundle = 'target/v2-local/rust/x86_64-pc-windows-msvc/release/bundle/nsis'
-          $updaterApps = @(
-            @{ id = 'harness-desk'; prefix = 'Harness Desk 2' },
-            @{ id = 'harness-sessions'; prefix = 'Harness Sessions 2' }
-          )
-          foreach ($app in $updaterApps) {
-            $appVersion = (Select-String -LiteralPath "$($app.id)/src-tauri/Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-            if (-not $appVersion) { throw "Cannot determine version for $($app.id) from src-tauri/Cargo.toml" }
-            $file = Get-ChildItem -LiteralPath $bundle -Filter "$($app.prefix)_$appVersion`_x64-setup.exe" | Select-Object -First 1
+          if ($env:TARGET -eq 'all') {
+            node harness-core/v2/audit.cjs $bundle
+          }
+          $prefixes = @{
+            'harness-desk' = 'Harness Desk 2'
+            'harness-sessions' = 'Harness Sessions 2'
+          }
+          foreach ($appId in $needUpdaterApps) {
+            $prefix = $prefixes[$appId]
+            $appVersion = (Select-String -LiteralPath "$appId/src-tauri/Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+            if (-not $appVersion) { throw "Cannot determine version for $appId from src-tauri/Cargo.toml" }
+            $file = Get-ChildItem -LiteralPath $bundle -Filter "$prefix`_$appVersion`_x64-setup.exe" | Select-Object -First 1
             if (-not $file -or -not (Test-Path -LiteralPath ($file.FullName + '.sig'))) {
-              throw "Tauri did not produce a signature for $($app.prefix) $appVersion. Check the private key format and optional password Secret."
+              throw "Tauri did not produce a signature for $prefix $appVersion. Check the private key format and optional password Secret."
             }
           }
       - name: Create signed updater manifests
+        if: ${{ (inputs.target || 'all') == 'all' || (inputs.target || 'all') == 'harness-desk' || (inputs.target || 'all') == 'harness-sessions' }}
         run: |
           $bundle = 'target/v2-local/rust/x86_64-pc-windows-msvc/release/bundle/nsis'
-          $deskVersion = (Select-String -LiteralPath 'harness-desk/src-tauri/Cargo.toml' -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-          $sessionsVersion = (Select-String -LiteralPath 'harness-sessions/src-tauri/Cargo.toml' -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-          if (-not $deskVersion -or -not $sessionsVersion) { throw 'Cannot determine updater app versions from src-tauri/Cargo.toml' }
+          $needUpdaterApps = @()
+          if ($env:TARGET -in 'all','harness-desk') { $needUpdaterApps += 'harness-desk' }
+          if ($env:TARGET -in 'all','harness-sessions') { $needUpdaterApps += 'harness-sessions' }
           @"
-          ## Harness Desk 2 $deskVersion
+          ## Desktop v2 Release ($env:VERSION)
 
-          修复应用内更新流程，启动后自动检查更新，下载过程显示进度，失败后可以重试。会话插件兼容 v2 主机返回值，并在首次启动时安全迁移旧版笔记。
+          Target: $env:TARGET
           "@ | Set-Content -Encoding utf8NoBOM release-notes.md
-          node harness-core/v2/write-updater-manifest.cjs harness-desk $deskVersion $bundle release-notes.md
-          node harness-core/v2/write-updater-manifest.cjs harness-sessions $sessionsVersion $bundle release-notes.md
+          foreach ($appId in $needUpdaterApps) {
+            $appVersion = (Select-String -LiteralPath "$appId/src-tauri/Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+            if (-not $appVersion) { throw "Cannot determine updater app version for $appId from src-tauri/Cargo.toml" }
+            node harness-core/v2/write-updater-manifest.cjs $appId $appVersion $bundle release-notes.md
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: desktop-v2-release-${{ inputs.version }}
+          name: desktop-v2-release-${{ inputs.target || 'all' }}-${{ inputs.version }}
           path: |
             revisions.json
             release-notes.md

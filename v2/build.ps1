@@ -3,6 +3,8 @@
 param(
     [ValidateSet('All', 'Core', 'Terminal', 'Plugins', 'Desk', 'Installers')]
     [string] $Stage = 'All',
+    [ValidateSet('all', 'harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'harness-terminal', 'argo-token', 'kube-token', 'npm-token')]
+    [string] $Target = 'all',
     [switch] $Bootstrap,
     [switch] $DryRun,
     [string] $RustBin,
@@ -171,11 +173,21 @@ function Initialize-NodeProject([string] $Directory) {
 if (-not $DryRun -and (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64')) {
     throw 'This build requires Windows x64.'
 }
-foreach ($repo in $plugins + @('harness-core','harness-desk')) {
+$singleTarget = $Target -ne 'all'
+$selectedPlugins = if (-not $singleTarget -or $Target -eq 'harness-desk') { $plugins } elseif ($Target -in $plugins) { @($Target) } else { @() }
+$selectedApps = if (-not $singleTarget) { $apps } elseif ($Target -in $apps) { @($Target) } else { @() }
+$requiredRepos = if (-not $singleTarget -or $Target -eq 'harness-desk') {
+    $plugins + @('harness-core', 'harness-desk')
+} else {
+    @('harness-core', $Target)
+}
+foreach ($repo in $requiredRepos) {
     if (-not (Test-Path -LiteralPath (Join-Path $root $repo) -PathType Container)) { throw "Missing checkout: $repo" }
 }
-if ($Stage -in 'All','Terminal' -and -not (Test-Path -LiteralPath (Join-Path $root 'harness-terminal') -PathType Container)) {
-    throw 'Missing checkout: harness-terminal (required by the Terminal stage)'
+if (($Target -eq 'all' -and $Stage -in 'All','Terminal') -or $Target -eq 'harness-terminal') {
+    if (-not (Test-Path -LiteralPath (Join-Path $root 'harness-terminal') -PathType Container)) {
+        throw 'Missing checkout: harness-terminal (required by the Terminal stage)'
+    }
 }
 if (-not $DryRun -and $Stage -in 'All','Plugins','Installers') {
         if ($RustBin) {
@@ -195,20 +207,20 @@ if (-not $DryRun -and $Stage -in 'All','Plugins','Installers') {
             }
         }
 }
-Write-Host "Root=$root Stage=$Stage Bootstrap=$Bootstrap DryRun=$DryRun"
-if ($Stage -in 'All','Core') {
+Write-Host "Root=$root Stage=$Stage Target=$Target Bootstrap=$Bootstrap DryRun=$DryRun"
+if (-not $singleTarget -and $Stage -in 'All','Core') {
     Initialize-NodeProject 'harness-core'
     # The test script runs npm run build first, producing dist/{worker,service}.cjs.
     Invoke-BuildStep 'harness-core' 'npm.cmd' @('test')
     Invoke-BuildStep 'harness-core' 'go.exe' @('test','-count=1','./...')
 }
-if ($Stage -in 'All','Terminal') {
+if (($Target -eq 'all' -and $Stage -in 'All','Terminal') -or $Target -eq 'harness-terminal') {
     Invoke-BuildStep 'harness-terminal' 'go.exe' @('test','-count=1','./...')
     if (-not $DryRun) { [void][IO.Directory]::CreateDirectory($candidate) }
     Invoke-BuildStep 'harness-terminal' 'go.exe' @('build','-trimpath','-ldflags',"-s -w -X main.version=$Version",'-o',(Join-Path $candidate 'hmck.exe'),'.')
 }
-if ($Stage -in 'All','Plugins') {
-    foreach ($id in $plugins) {
+if ($selectedPlugins.Count -gt 0 -and $Stage -in 'All','Plugins') {
+    foreach ($id in $selectedPlugins) {
         if ($id -in 'git-branch-manager','harness-sessions') {
             Initialize-NodeProject $id
             if ($id -eq 'harness-sessions') { Invoke-BuildStep $id 'npm.cmd' @('run','build:index') }
@@ -225,19 +237,22 @@ if ($Stage -in 'All','Plugins') {
         }
         Invoke-BuildStep $id 'node.exe' @($packer,$id,$candidate)
     }
-    # Only execute candidates after all six packages were freshly built here.
-    Invoke-BuildStep 'harness-core' 'node.exe' @('--test','v2/verify.test.cjs')
+    # Cross-plugin verification runs when all six candidates are freshly built together.
+    if (-not $singleTarget -or $Target -eq 'harness-desk') {
+        Invoke-BuildStep 'harness-core' 'node.exe' @('--test','v2/verify.test.cjs')
+    }
 }
-if ($Stage -in 'All','Desk') {
+if (($Target -eq 'all' -or $Target -eq 'harness-desk') -and $Stage -in 'All','Desk') {
     Initialize-NodeProject 'harness-desk/v2-ui'
     Invoke-BuildStep 'harness-desk/v2-ui' 'npm.cmd' @('run','build')
     Invoke-BuildStep 'harness-desk' 'node.exe' @($packer,'harness-desk',$candidate)
 }
-if ($Stage -in 'All','Installers') {
+if ($selectedApps.Count -gt 0 -and $Stage -in 'All','Installers') {
     $sign = $UpdaterArtifacts.IsPresent
     if ($sign) {
         foreach ($app in $UpdaterApps) {
             if ($app -notin $apps) { throw "Unknown updater app: $app" }
+            if ($selectedApps -notcontains $app) { continue }
             $secretName = 'TAURI_SIGNING_PRIVATE_KEY_' + $app.Replace('-', '_').ToUpperInvariant()
             if (-not [Environment]::GetEnvironmentVariable($secretName) -and -not $env:TAURI_SIGNING_PRIVATE_KEY) {
                 throw "UpdaterArtifacts requires $secretName in the release environment."
@@ -245,7 +260,7 @@ if ($Stage -in 'All','Installers') {
         }
     }
     Write-Host "Tauri override: $bundleConfig (useLocalToolsDir=true, NSIS currentUser)"
-    foreach ($id in $apps) {
+    foreach ($id in $selectedApps) {
         $config = Get-Content -Raw -LiteralPath (Join-Path $root "$id/src-tauri/tauri.conf.json") | ConvertFrom-Json
         if ($config.bundle.windows.nsis.installMode -cne 'currentUser') {
             throw "[$id] Expected bundle.windows.nsis.installMode=currentUser"
