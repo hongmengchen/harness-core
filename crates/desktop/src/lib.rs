@@ -177,13 +177,22 @@ async fn hd_install(
             .map_err(err)??,
     );
     host.change(&id, || catalog::change(&host.store, &id, "install", hash))
-        .await
+        .await?;
+    sweep(&host.store, &id);
+    Ok(())
+}
+/// Collects package versions that can no longer be activated or rolled back to (best effort).
+fn sweep(store: &store::Store, id: &str) {
+    let (store, id) = (store.clone(), id.to_owned());
+    tauri::async_runtime::spawn_blocking(move || catalog::prune(&store, &id));
 }
 #[tauri::command]
 async fn hd_rollback(window: WebviewWindow, host: State<'_, Host>, id: String) -> R<()> {
     desk(&window, &host)?;
     host.change(&id, || catalog::change(&host.store, &id, "rollback", None))
-        .await
+        .await?;
+    sweep(&host.store, &id);
+    Ok(())
 }
 #[tauri::command]
 async fn hd_uninstall(window: WebviewWindow, host: State<'_, Host>, id: String) -> R<()> {
@@ -554,6 +563,10 @@ pub fn builder(product: &'static str, guard: Lifecycle) -> tauri::Builder<tauri:
                 catalog: Default::default(),
             });
             background::setup(app.handle(), product)?;
+            if product == DESK {
+                let store = app.state::<Host>().store.clone();
+                tauri::async_runtime::spawn_blocking(move || catalog::prune_all(&store));
+            }
             if matches!(product, DESK | "harness-sessions") {
                 let store = app.state::<Host>().store.clone();
                 let id = if product == DESK {

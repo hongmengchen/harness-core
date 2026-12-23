@@ -162,6 +162,44 @@ pub fn stage(s: &Store, x: &Value, bytes: Vec<u8>) -> R<String> {
     fs::rename(tmp.path(), dest).map_err(err)?;
     Ok(hash)
 }
+/// Removes cached package versions that are neither active nor the rollback target.
+/// A freshly staged package is not referenced by the index until `change` succeeds, so only
+/// directories untouched for `grace` are eligible. Deletion is best effort: a version that is
+/// still in use (Windows file lock) is simply retried on the next sweep.
+pub fn prune_older_than(s: &Store, id: &str, grace: std::time::Duration) -> usize {
+    let Ok(index) = s.index() else { return 0 };
+    let Some(slot) = index.slots.get(id) else { return 0 };
+    let (Some(active), keep) = (&slot.active, &slot.previous) else { return 0 };
+    let Ok(entries) = fs::read_dir(s.cache.join("plugins").join(id)) else { return 0 };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let is_version = name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit());
+        let in_use = &name == active || keep.as_ref().is_some_and(|k| &name == k);
+        let path = entry.path();
+        if !is_version || in_use || path.is_symlink() || !path.is_dir() {
+            continue;
+        }
+        let idle = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= grace);
+        if idle && fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+pub fn prune(s: &Store, id: &str) -> usize {
+    prune_older_than(s, id, std::time::Duration::from_secs(600))
+}
+pub fn prune_all(s: &Store) -> usize {
+    s.index()
+        .map(|i| i.slots.keys().map(|id| prune(s, id)).sum())
+        .unwrap_or(0)
+}
 pub fn change(s: &Store, id: &str, action: &str, hash: Option<String>) -> R<()> {
     s.edit(id, |p| {
         if p.locked {
@@ -218,6 +256,29 @@ mod tests {
             json!({"id":"argo-token","platform":"win32-x64","version":version,"protocol":2,"sha256":hex::encode(Sha256::digest(&data)),"permissions":[]}),
             data,
         )
+    }
+    #[test]
+    fn prune_keeps_active_and_previous_only() {
+        let (_d, s) = fixture();
+        let id = "argo-token";
+        let mut hashes = vec![];
+        for version in ["2.0.1", "2.0.2", "2.0.3"] {
+            let (entry, data) = package(version, "argo-token.exe");
+            let hash = stage(&s, &entry, data).unwrap();
+            change(&s, id, "install", Some(hash.clone())).unwrap();
+            hashes.push(hash);
+        }
+        let dir = |h: &str| s.cache.join("plugins").join(id).join(h);
+        // A just-staged package that is not activated yet must survive the default grace period.
+        assert_eq!(prune(&s, id), 0);
+        assert!(dir(&hashes[0]).exists());
+        let removed = prune_older_than(&s, id, std::time::Duration::ZERO);
+        assert_eq!(removed, 1);
+        assert!(!dir(&hashes[0]).exists(), "oldest version is collected");
+        assert!(dir(&hashes[1]).exists(), "rollback target is kept");
+        assert!(dir(&hashes[2]).exists(), "active version is kept");
+        change(&s, id, "rollback", None).unwrap();
+        assert_eq!(s.lookup(id).unwrap().1.version, "2.0.2");
     }
     #[test]
     fn activate_rollback_reject_and_reinstall() {
