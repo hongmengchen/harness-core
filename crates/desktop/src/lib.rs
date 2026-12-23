@@ -170,16 +170,12 @@ async fn hd_install(
     if store.index()?.slots.get(&id).is_some_and(|p| p.locked) {
         return Err("该插件已锁定".into());
     }
-    let hash = if entry["local"] == true && BUILTINS.contains(&id.as_str()) {
-        None
-    } else {
-        let bytes = catalog::fetch(&store, &entry).await?;
-        Some(
-            tauri::async_runtime::spawn_blocking(move || catalog::stage(&store, &entry, bytes))
-                .await
-                .map_err(err)??,
-        )
-    };
+    let bytes = catalog::fetch(&store, &entry).await?;
+    let hash = Some(
+        tauri::async_runtime::spawn_blocking(move || catalog::stage(&store, &entry, bytes))
+            .await
+            .map_err(err)??,
+    );
     host.change(&id, || catalog::change(&host.store, &id, "install", hash))
         .await
 }

@@ -176,8 +176,11 @@ pub fn change(s: &Store, id: &str, action: &str, hash: Option<String>) -> R<()> 
                 return Ok(());
             }
             "install" => {
-                if !p.removed && p.active == hash {
+                if !p.removed && hash.is_some() && p.active == hash {
                     return Err("已安装相同版本".into());
+                }
+                if hash.is_none() {
+                    return Err("缺少安装包摘要，请刷新插件目录后重试".into());
                 }
                 p.previous = p.active.take();
                 p.active = hash;
