@@ -431,29 +431,6 @@ async fn hd_update(window: WebviewWindow) -> R<String> {
     let Some(update) = check_update(&window).await? else {
         return Ok("已经是最新版本".into());
     };
-    let message = format!(
-        "{} → {}\n{}",
-        VERSION,
-        update.version,
-        update.body.as_deref().unwrap_or("此版本未提供更新说明")
-    );
-    let app = window.app_handle().clone();
-    let yes = tauri::async_runtime::spawn_blocking(move || {
-        native::action(
-            &app,
-            "confirm",
-            json!({"title":"更新应用","message":message,"buttons":["取消","下载并安装"]}),
-        )
-    })
-    .await
-    .map_err(err)??;
-    if yes["response"] != 1 {
-        let _ = window.emit(
-            "hd-update",
-            json!({"state":"canceled","message":"已取消更新"}),
-        );
-        return Ok("已取消更新".into());
-    }
     let downloaded = Arc::new(AtomicU64::new(0));
     let progress_window = window.clone();
     let progress_bytes = downloaded.clone();
