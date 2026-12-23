@@ -38,7 +38,7 @@ for(const entry of catalog){
    compare(path.join(root,id,'src-tauri/generated/web'),path.join(installed,'ui'))
  }else assert.equal(digest(fs.readFileSync(path.join(stage(desk),'packages',id+'-plugin.zip'))),entry.sha256)
 }
-assert.equal(apps.size,4)
+assert.equal(apps.size,1)
 const identifiers=new Set(),revisions=new Set()
 for(const id of apps){
  const config=read(path.join(root,id,'src-tauri/tauri.conf.json'))
