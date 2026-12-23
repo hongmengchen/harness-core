@@ -1,0 +1,18 @@
+{
+  "git-branch-manager": [
+    "declared-unimplemented:git.cleanup.preview",
+    "declared-unimplemented:git.cleanup.roots",
+    "declared-unimplemented:terminal-add"
+  ],
+  "harness-sessions": [
+    "stub:pet-selection",
+    "stub:session.alerts",
+    "stub:session.associations",
+    "stub:session.check",
+    "stub:session.context"
+  ],
+  "skill-stats": [],
+  "argo-token": [],
+  "kube-token": [],
+  "npm-token": []
+}

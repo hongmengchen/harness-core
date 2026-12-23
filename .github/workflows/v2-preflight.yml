@@ -1,0 +1,68 @@
+name: Desktop v2 preflight
+
+# Seconds-level static checks (no compilation of the apps) so that contract drift, version drift,
+# stale Cargo.lock files and privacy leaks fail on push instead of 9-15 minutes into a release build.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'v2/**'
+      - 'tests/**'
+      - '.github/workflows/v2-preflight.yml'
+  pull_request:
+    paths:
+      - 'v2/**'
+      - 'tests/**'
+      - '.github/workflows/v2-preflight.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-preflight-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: harness-core
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Fetch reviewed revisions
+        run: |
+          $pins = Get-Content harness-core/v2/revisions.json -Raw | ConvertFrom-Json -AsHashtable
+          git config --global core.longpaths true
+          foreach ($id in $pins.Keys) {
+            $rev = $pins[$id]
+            if ($rev -isnot [string] -or $rev -cnotmatch '^[0-9a-f]{40}$') { throw "Invalid SHA for $id" }
+            git init --quiet $id
+            git -C $id fetch --no-tags --depth=1 "https://github.com/hongmengchen/$id.git" $rev
+            if ($LASTEXITCODE) { throw "Cannot fetch $id" }
+            git -C $id checkout --detach FETCH_HEAD
+            if ($LASTEXITCODE -or (git -C $id rev-parse HEAD) -cne $rev) { throw "Wrong revision for $id" }
+          }
+      - name: Contracts, versions, lockfiles, privacy
+        env:
+          HMCK_PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}
+        run: |
+          node harness-core/v2/preflight.cjs --root .
+          if ($LASTEXITCODE) { throw 'Pre-flight failed' }
+      - name: Cargo.lock files are in sync with Cargo.toml (resolve only, no build)
+        run: |
+          $failed = @()
+          foreach ($manifest in Get-ChildItem -Path . -Recurse -Filter Cargo.toml -Depth 3 | Where-Object { $_.FullName -match '[\\/](native|src-tauri)[\\/]Cargo\.toml$' -and $_.FullName -notmatch 'harness-core' }) {
+            cargo metadata --locked --format-version 1 --manifest-path $manifest.FullName --filter-platform x86_64-pc-windows-msvc *> $null
+            if ($LASTEXITCODE) { $failed += $manifest.FullName; Write-Host "::error::Cargo.lock is out of date for $($manifest.FullName)" } else { Write-Host "ok  $($manifest.FullName)" }
+          }
+          if ($failed.Count) { throw "Cargo.lock out of sync: $($failed -join ', ')" }

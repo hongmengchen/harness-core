@@ -101,6 +101,23 @@ jobs:
           key: v2-npm-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
           restore-keys: |
             v2-npm-${{ runner.os }}-
+      - name: Pre-flight (plugin contracts, versions, lockfiles, privacy)
+        env:
+          HMCK_PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}
+        run: |
+          $only = if ($env:TARGET -eq 'all') { @() } else { @('--only', $env:TARGET) }
+          node harness-core/v2/preflight.cjs --root . @only
+          if ($LASTEXITCODE) { throw 'Pre-flight failed: fix the problems above before spending a full release build.' }
+      - name: Signing key must match the app public key
+        if: ${{ (inputs.target || 'all') == 'all' || (inputs.target || 'all') == 'harness-desk' || (inputs.target || 'all') == 'harness-sessions' }}
+        run: |
+          $apps = @()
+          if ($env:TARGET -in 'all','harness-desk') { $apps += 'harness-desk' }
+          if ($env:TARGET -in 'all','harness-sessions') { $apps += 'harness-sessions' }
+          npm --prefix harness-core ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { throw 'Cannot install harness-core dependencies' }
+          node harness-core/v2/key-preflight.cjs --root . @apps
+          if ($LASTEXITCODE) { throw 'Signing secret does not belong to the compiled-in updater public key.' }
       - name: Build signed v2 candidate
         run: |
           function Normalize-SigningSecret([string] $value) {
