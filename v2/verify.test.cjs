@@ -74,8 +74,20 @@ function extract(id, root) {
     assert.ok(fs.lstatSync(file).isFile() && fs.statSync(file).size > 0)
   }
   if (tokens.includes(id)) {
-    assert.deepEqual(m.entries, { cli: native(id + '.exe'), tui: native(id + '.exe') })
-    assert.deepEqual(m.methods, [])
+    if (m.entries.gui) {
+      assert.deepEqual(m.entries, {
+        gui: 'ui/index.html',
+        service: { ...native(id + '.exe'), args: ['hd-service'] },
+        cli: native(id + '.exe'),
+        tui: native(id + '.exe')
+      })
+      assert.ok(m.methods.length > 0)
+      assert.match(fs.readFileSync(path.join(root, m.entries.gui), 'utf8'), /src="\.\/bridge-v2\.js"/)
+      assert.ok(fs.statSync(path.join(root, 'ui', 'bridge-v2.js')).size > 0)
+    } else {
+      assert.deepEqual(m.entries, { cli: native(id + '.exe'), tui: native(id + '.exe') })
+      assert.deepEqual(m.methods, [])
+    }
     assert.equal(m.contributes.background, true)
   } else {
     const nativeRust = id === 'git-branch-manager' || id === 'harness-sessions'

@@ -55,6 +55,7 @@ function build(id,dir){
   const args=id==='skill-stats'?['-tags','plugin','-ldflags','-s -w']:['-ldflags','-s -w -X main.version='+m.version]
   const binary=id==='skill-stats'?'stats-worker.exe':id+'.exe'
   execFileSync('go',['build','-trimpath',...args,'-o',path.join(pkg,binary),'.'],{stdio:'inherit',windowsHide:true,env:{...process.env,GOWORK:'off',GOOS:'windows',GOARCH:'amd64'}})
+  if(tokens.includes(id)&&fs.existsSync('v2/ui'))copy('v2/ui','ui')
   if(id==='skill-stats'){
    for(const f of ['backend.cjs','runtime/terminal.cjs','cli.cjs'])copy(f)
    copy('web','ui')

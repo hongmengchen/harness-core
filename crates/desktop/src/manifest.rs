@@ -109,17 +109,23 @@ impl Manifest {
         {
             return Err("方法名称无效".into());
         }
-        if TOKENS.contains(&id)
-            && (self.entries.service.is_some()
-                || self.entries.gui.is_some()
-                || !self.methods.is_empty()
-                || [&self.entries.cli, &self.entries.tui].iter().any(|entry| {
-                    !entry.as_ref().is_some_and(|e| {
-                        e.runtime == "native" && e.file == format!("{id}.exe") && e.args.is_empty()
-                    })
-                }))
-        {
-            return Err("凭据工具入口与官方契约不符".into());
+        if TOKENS.contains(&id) {
+            let valid_cli_tui = [&self.entries.cli, &self.entries.tui].iter().all(|entry| {
+                entry.as_ref().is_some_and(|e| {
+                    e.runtime == "native" && e.file == format!("{id}.exe") && e.args.is_empty()
+                })
+            });
+            let valid_service = self.entries.service.as_ref().is_none_or(|e| {
+                e.runtime == "native"
+                    && e.file == format!("{id}.exe")
+                    && (e.args.is_empty() || e.args == ["hd-service"])
+            });
+            if !valid_cli_tui || !valid_service {
+                return Err("凭据工具入口与官方契约不符".into());
+            }
+            if self.entries.gui.is_some() && self.entries.service.is_none() {
+                return Err("凭据工具界面缺少后台服务入口".into());
+            }
         }
         semver::Version::parse(&self.version).map_err(err)?;
         let engine =
