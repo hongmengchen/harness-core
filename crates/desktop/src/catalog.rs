@@ -185,7 +185,7 @@ pub fn change(s: &Store, id: &str, action: &str, hash: Option<String>) -> R<()> 
                 p.disabled = false;
             }
             "rollback" => {
-                if p.previous.is_none() && (!BUILTINS.contains(&id) || p.active.is_none()) {
+                if p.previous.is_none() {
                     return Err("没有可回退版本".into());
                 }
                 std::mem::swap(&mut p.active, &mut p.previous)

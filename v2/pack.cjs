@@ -107,12 +107,11 @@ function bundle(dir){
  for(const id of [...desktop,...tokens]){
   const item=JSON.parse(fs.readFileSync(path.join(dir,id+'.json')))
   assert(item.id===id,'wrong plugin')
-  const builtin=desktop.includes(id)
   const data=fs.readFileSync(path.join(dir,id+'-plugin.zip'))
-  const m=unpack(data,item,builtin?path.join(res,'plugins',id):null)
+  const m=unpack(data,item,null)
   assert(JSON.stringify(item.permissions)===JSON.stringify(m.permissions),'permissions differ')
-  if(!builtin)cp(path.join(dir,id+'-plugin.zip'),path.join(res,'packages',id+'-plugin.zip'))
-  index.push({...item,builtin,notes:'随本次构建提供的离线候选版本'})
+  cp(path.join(dir,id+'-plugin.zip'),path.join(res,'packages',id+'-plugin.zip'))
+  index.push({...item,builtin:false,notes:'随本次构建提供的离线候选版本'})
  }
  fs.writeFileSync(path.join(res,'catalog.json'),JSON.stringify(index,null,2))
 }

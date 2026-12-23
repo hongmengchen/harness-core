@@ -130,13 +130,13 @@ impl Store {
         let mut items = vec![];
         for id in BUILTINS.into_iter().chain(TOKENS) {
             let slot = index.slots.remove(id).unwrap_or_default();
-            if slot.removed || slot.active.is_none() && !BUILTINS.contains(&id) {
+            if slot.removed || slot.active.is_none() {
                 continue;
             }
             let root = self.root(id, &slot)?;
             match Manifest::read(&root,id){
- Ok(m)=>items.push(json!({"id":id,"name":m.name,"version":m.version,"enabled":!slot.disabled,"locked":slot.locked,"builtin":BUILTINS.contains(&id),"permissions":m.permissions,"contributes":m.contributes,"gui":m.entries.gui.map(|f|root.join(f))})),
- Err(e)=>items.push(json!({"id":id,"name":id,"version":"—","enabled":false,"locked":slot.locked,"builtin":BUILTINS.contains(&id),"error":e,"permissions":[]}))
+ Ok(m)=>items.push(json!({"id":id,"name":m.name,"version":m.version,"enabled":!slot.disabled,"locked":slot.locked,"builtin":false,"permissions":m.permissions,"contributes":m.contributes,"gui":m.entries.gui.map(|f|root.join(f))})),
+ Err(e)=>items.push(json!({"id":id,"name":id,"version":"—","enabled":false,"locked":slot.locked,"builtin":false,"error":e,"permissions":[]}))
  }
         }
         Ok(items)
