@@ -1,10 +1,10 @@
 {
-  "harness-desk": "f08958026018d00d5333b93a74ba9d3f7365caa4",
+  "harness-desk": "c100ab7645b90419e61e660459011e9a596f78fa",
   "harness-sessions": "4397f4d7b5854258af206f3dc9cbd6538a5101ad",
   "git-branch-manager": "2317ef45ca0c6cd5945be1b6c12fa5b8f6ce3e35",
   "skill-stats": "41dd5cd34e34479b75e5f4b07bb24bb44e35bb5a",
   "harness-terminal": "4fbdb23f16f06aee35585b990b4922f31d5bb83e",
-  "argo-token": "51fc04f9f70b9789313fe99dd0c95c0cdab1add1",
-  "kube-token": "37afc98190714dfd22aabc8e310f1103f0cafe25",
-  "npm-token": "b95ed50bf4d5445780927d1e40a3911c9e904b17"
+  "argo-token": "4dd0defe53e4be9ec69673c1203800daa7bbecb3",
+  "kube-token": "3e0f86c31e90b6da609eae2523090172ea9b3014",
+  "npm-token": "b4bd0366dafb44a0d7a4db5c33237a75cf1be619"
 }
