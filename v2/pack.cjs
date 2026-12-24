@@ -7,6 +7,7 @@ const core=path.dirname(__dirname)
 const desktop=['git-branch-manager','harness-sessions','skill-stats']
 const nativeDesktop=['git-branch-manager','harness-sessions']
 const tokens=['argo-token','kube-token','npm-token']
+const guiOnly=['dev-quotes']
 const digest=data=>crypto.createHash('sha256').update(data).digest('hex')
 function assert(ok,message){if(!ok)throw Error(message)}
 const {validate,validPath}=require('../dist/manifest-v2.cjs')
@@ -44,7 +45,7 @@ function stage(id){
  return res
 }
 function build(id,dir){
- assert([...desktop,...tokens].includes(id),'unknown product')
+ assert([...desktop,...tokens,...guiOnly].includes(id),'unknown product')
  const m=JSON.parse(fs.readFileSync('v2/plugin.json'))
  assert(id===m.id,'incorrect tool')
  clean('v2/out')
@@ -60,6 +61,9 @@ function build(id,dir){
    for(const f of ['backend.cjs','runtime/terminal.cjs','cli.cjs'])copy(f)
    copy('web','ui')
   }
+ }else if(guiOnly.includes(id)){
+   assert(m.entries.gui && Object.keys(m.entries).length === 1 && m.permissions.length === 0 && m.methods.length === 0,'GUI-only plugin must not request permissions, methods, or other entries')
+   copy('v2/ui','ui')
  }else if(nativeDesktop.includes(id)){
   const native=path.join('native','dist',id+'.exe')
   assert(fs.existsSync(native),'Rust native binary missing. Run v2/build.ps1 -Stage Plugins first.')
@@ -79,7 +83,8 @@ function build(id,dir){
  if(m.entries.gui){
    copy(path.join(core,'v2/bridge.js'),'ui/bridge-v2.js')
    const file=path.join(pkg,m.entries.gui)
-   const html=fs.readFileSync(file,'utf8').replace(/<head>/i,'<head><meta name="hd-split" content="'+Number(m.contributes?.split||0)+'"><script src="./bridge-v2.js"></script>').replace("default-src 'self';","default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost;")
+   let html=fs.readFileSync(file,'utf8').replace(/<head>/i,'<head><meta name="hd-split" content="'+Number(m.contributes?.split||0)+'"><script src="./bridge-v2.js"></script>')
+   if(!guiOnly.includes(id))html=html.replace("default-src 'self';","default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost;")
    assert(html.includes('bridge-v2.js'),'missing document head')
    fs.writeFileSync(file,html)
  }

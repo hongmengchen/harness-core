@@ -23,6 +23,7 @@ on:
           - argo-token
           - kube-token
           - npm-token
+          - dev-quotes
 
 permissions:
   contents: read

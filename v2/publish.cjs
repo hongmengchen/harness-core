@@ -118,8 +118,8 @@ function updateCatalog(o, entry, plan) {
   const eol = raw.includes('\r\n') ? '\r\n' : '\n'
   const list = JSON.parse(raw.replace(/^\uFEFF/, ''))
   const i = list.findIndex(x => x.id === entry.id)
-  if (i < 0) fail(`stable.json has no entry for ${entry.id}`)
-  list[i] = { ...list[i], ...entry }
+  if (i < 0) list.push(entry)
+  else list[i] = { ...list[i], ...entry }
   const text = JSON.stringify(list, null, 2).replace(/\n/g, eol) + eol
   plan.catalog = { file, text, id: entry.id, version: entry.version }
 }
