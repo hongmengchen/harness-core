@@ -258,6 +258,34 @@ mod tests {
         )
     }
     #[test]
+    fn install_and_discover_gui_only_quotes() {
+        let (_dir, s) = fixture();
+        let id = "dev-quotes";
+        let manifest = json!({"id":id,"name":"开发金句 Dev Quotes","protocol":2,"version":"1.0.0","platforms":["win32-x64"],"engines":{"harnessDesk":"^2.0.0"},"entries":{"gui":"ui/index.html"},"permissions":[]});
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, contents) in [
+            ("plugin.json", manifest.to_string()),
+            ("ui/index.html", "<!doctype html>".into()),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(contents.as_bytes()).unwrap();
+        }
+        let data = zip.finish().unwrap().into_inner();
+        let row = json!({"id":id,"version":"1.0.0","platform":"win32-x64","protocol":2,"permissions":[],"sha256":hex::encode(Sha256::digest(&data))});
+        assert!(s.inventory().unwrap().is_empty());
+        let hash = stage(&s, &row, data).unwrap();
+        change(&s, id, "install", Some(hash)).unwrap();
+        assert_eq!(s.inventory().unwrap()[0]["id"], id);
+        assert_eq!(
+            s.lookup(id).unwrap().1.entries.gui.as_deref(),
+            Some("ui/index.html")
+        );
+        change(&s, id, "remove", None).unwrap();
+        assert!(s.inventory().unwrap().is_empty());
+    }
+
+    #[test]
     fn prune_keeps_active_and_previous_only() {
         let (_d, s) = fixture();
         let id = "argo-token";

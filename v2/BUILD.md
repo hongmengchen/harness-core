@@ -48,7 +48,7 @@ pwsh.exe -NoProfile -File .\harness-core\v2\build.ps1
 | `Desk` | 在 harness-desk/v2-ui 执行 `npm run build`，随后回到 harness-desk 执行 `pack.cjs harness-desk`，校验六个候选包并生成内置资源与目录 | 已有六组候选文件，UI 已安装依赖或传 `-Bootstrap` |
 | `Installers` | 在 HD、Git Branch Manager、Harness Sessions、Skill Stats 根目录逐个执行 Tauri `build --ci --bundles nsis --target x86_64-pc-windows-msvc` | 已完成 Plugins 和 Desk，各仓 Tauri 入口完整，Core 已安装 CLI |
 
-例如重新打包插件后，依次刷新 HD 和安装包。
+例如重新打包插件后，依次刷新 HD 和安装包。纯 GUI 插件「开发金句」可用 `-Target dev-quotes -Stage Plugins` 单独构建，插件中心从线上目录安装。
 
 ```powershell
 pwsh.exe -NoProfile -File .\harness-core\v2\build.ps1 -Stage Plugins

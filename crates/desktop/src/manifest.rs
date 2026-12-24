@@ -7,6 +7,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DESK: &str = "harness-desk";
 pub const BUILTINS: [&str; 3] = ["git-branch-manager", "harness-sessions", "skill-stats"];
 pub const TOKENS: [&str; 3] = ["argo-token", "kube-token", "npm-token"];
+pub const GUI_ONLY: [&str; 1] = ["dev-quotes"];
 pub type R<T> = Result<T, String>;
 pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -78,7 +79,7 @@ pub fn file(root: &Path, name: &str) -> R<PathBuf> {
     Ok(path)
 }
 pub fn official(id: &str) -> bool {
-    BUILTINS.contains(&id) || TOKENS.contains(&id)
+    BUILTINS.contains(&id) || TOKENS.contains(&id) || GUI_ONLY.contains(&id)
 }
 impl Manifest {
     pub fn read(root: &Path, id: &str) -> R<Self> {
@@ -108,6 +109,16 @@ impl Manifest {
                 != self.methods.len()
         {
             return Err("方法名称无效".into());
+        }
+        if GUI_ONLY.contains(&id)
+            && (self.entries.gui.is_none()
+                || self.entries.service.is_some()
+                || self.entries.cli.is_some()
+                || self.entries.tui.is_some()
+                || !self.permissions.is_empty()
+                || !self.methods.is_empty())
+        {
+            return Err("此插件只允许无额外权限的图形界面".into());
         }
         if TOKENS.contains(&id) {
             let valid_cli_tui = [&self.entries.cli, &self.entries.tui].iter().all(|entry| {

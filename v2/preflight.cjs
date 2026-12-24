@@ -12,7 +12,7 @@ const path = require('node:path')
 const { checkRepo } = require('./contract.cjs')
 const { scanRepo, loadDenylist } = require('./privacy-scan.cjs')
 
-const REPOS = ['harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'argo-token', 'kube-token', 'npm-token']
+const REPOS = ['harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'argo-token', 'kube-token', 'npm-token', 'dev-quotes']
 const PLUGINS = REPOS.filter(id => id !== 'harness-desk')
 const BASELINE = path.join(__dirname, 'contract-baseline.json')
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))

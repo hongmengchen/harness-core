@@ -3,7 +3,7 @@
 param(
     [ValidateSet('All', 'Core', 'Terminal', 'Plugins', 'Desk', 'Installers')]
     [string] $Stage = 'All',
-    [ValidateSet('all', 'harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'harness-terminal', 'argo-token', 'kube-token', 'npm-token')]
+    [ValidateSet('all', 'harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'harness-terminal', 'argo-token', 'kube-token', 'npm-token', 'dev-quotes')]
     [string] $Target = 'all',
     [switch] $Bootstrap,
     [switch] $DryRun,
@@ -174,7 +174,7 @@ if (-not $DryRun -and (-not $IsWindows -or [Runtime.InteropServices.RuntimeInfor
     throw 'This build requires Windows x64.'
 }
 $singleTarget = $Target -ne 'all'
-$selectedPlugins = @(if (-not $singleTarget -or $Target -eq 'harness-desk') { $plugins } elseif ($Target -in $plugins) { $Target })
+$selectedPlugins = @(if (-not $singleTarget -or $Target -eq 'harness-desk') { $plugins } elseif ($Target -in $plugins -or $Target -eq 'dev-quotes') { $Target })
 $selectedApps = @(if (-not $singleTarget) { $apps } elseif ($Target -in $apps) { $Target })
 $requiredRepos = if (-not $singleTarget -or $Target -eq 'harness-desk') {
     $plugins + @('harness-core', 'harness-desk')
@@ -239,6 +239,7 @@ if ($selectedPlugins.Count -gt 0 -and $Stage -in 'All','Plugins') {
                 Copy-Item -LiteralPath $nativeSource -Destination (Join-Path $nativeDist "$id.exe") -Force
             }
         }
+        if ($id -eq 'dev-quotes') { Invoke-BuildStep $id 'node.exe' @('--test') }
         Invoke-BuildStep $id 'node.exe' @($packer,$id,$candidate)
     }
     # Cross-plugin verification runs when all six candidates are freshly built together.
