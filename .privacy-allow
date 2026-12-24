@@ -1,0 +1,5 @@
+# Synthetic values that exercise privacy-scan detection in tests/preflight.test.cjs.
+text:C:\\Users\\jdoe
+text:https://vault.internal-corp.net
+text:admin@internal-corp.net
+text:glpat-fake-fixture-value

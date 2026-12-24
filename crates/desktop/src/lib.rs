@@ -1,5 +1,6 @@
 mod background;
 mod catalog;
+mod diagnostics;
 mod import;
 mod linked;
 pub mod manifest;
@@ -28,6 +29,7 @@ pub struct Host {
     pub store: store::Store,
     clients: Mutex<HashMap<String, Arc<rpc::Client>>>,
     catalog: Mutex<Vec<Value>>,
+    plugin_errors: std::sync::Mutex<HashMap<String, diagnostics::RecentError>>,
 }
 pub fn trusted(w: &WebviewWindow) -> R<()> {
     if w.label() != "main" {
@@ -43,9 +45,14 @@ fn desk(w: &WebviewWindow, s: &Host) -> R<()> {
     Ok(())
 }
 impl Host {
+    fn record_plugin_error(&self, id: &str, operation: &'static str) {
+        if official(id) {
+            self.plugin_errors.lock().unwrap().insert(id.to_owned(), diagnostics::RecentError::new(operation));
+        }
+    }
     async fn call(&self, app: &AppHandle, id: &str, method: &str, args: Vec<Value>) -> R<Value> {
         let mut clients = self.clients.lock().await;
-        let (root, m) = self.store.lookup(id)?;
+        let (root, m) = self.store.lookup(id).inspect_err(|_| self.record_plugin_error(id, "load"))?;
         if method.starts_with('$') || !m.methods.iter().any(|x| x == method) {
             return Err(format!("没有开放方法 {method}"));
         }
@@ -62,12 +69,12 @@ impl Host {
                 &self.store.payload.join("runtime"),
                 &m,
             )
-            .await?;
+            .await.inspect_err(|_| self.record_plugin_error(id, "start"))?;
             clients.insert(id.to_string(), c.clone());
             c
         };
         drop(clients);
-        client.call(method, args).await
+        client.call(method, args).await.inspect_err(|_| self.record_plugin_error(id, "request"))
     }
     async fn change(&self, id: &str, f: impl FnOnce() -> R<()>) -> R<()> {
         let mut clients = self.clients.lock().await;
@@ -287,7 +294,39 @@ async fn hd_call(
 #[tauri::command]
 async fn hd_check(window: WebviewWindow, host: State<'_, Host>, id: String) -> R<Value> {
     desk(&window, &host)?;
-    background::check(&host, &id).await
+    background::check(&host, &id).await.inspect_err(|_| host.record_plugin_error(&id, "check"))
+}
+#[tauri::command]
+async fn hd_plugin_diagnostics(window: WebviewWindow, host: State<'_, Host>, id: String, action: String) -> R<String> {
+    desk(&window, &host)?;
+    let last = host.plugin_errors.lock().unwrap().get(&id).cloned();
+    let (mut report, supports_detail) = diagnostics::report(&host.store, &id, last)?;
+    let app = window.app_handle();
+    match action.as_str() {
+        "open-logs" => {
+            use tauri_plugin_opener::OpenerExt;
+            let dir = host.store.data.join(&id);
+            std::fs::create_dir_all(&dir).map_err(err)?;
+            let canonical = dir.canonicalize().map_err(err)?;
+            let data_root = host.store.data.canonicalize().map_err(err)?;
+            if !canonical.starts_with(&data_root) || canonical == data_root {
+                return Err("插件日志目录不在宿主管理范围内".into());
+            }
+            app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(err)?;
+            Ok("已打开插件日志目录".into())
+        }
+        "copy" => {
+            if supports_detail {
+                match host.call(app, &id, "diagnostics", vec![]).await {
+                    Ok(detail) if detail.is_object() => report["details"] = detail,
+                    _ => report["detailsStatus"] = json!("插件诊断暂不可用"),
+                }
+            }
+            native::action(app, "copy", json!(report.to_string()))?;
+            Ok("诊断信息已复制".into())
+        }
+        _ => Err("不支持的诊断操作".into()),
+    }
 }
 #[tauri::command]
 fn hd_focus(window: WebviewWindow, host: State<'_, Host>, id: String, data: Value) -> R<()> {
@@ -535,6 +574,7 @@ pub fn handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sy
         hd_lock,
         hd_select_folder,
         hd_check,
+        hd_plugin_diagnostics,
         hd_focus,
         hd_call,
         hd_route,
@@ -561,6 +601,7 @@ pub fn builder(product: &'static str, guard: Lifecycle) -> tauri::Builder<tauri:
                 guard,
                 clients: Default::default(),
                 catalog: Default::default(),
+                plugin_errors: Default::default(),
             });
             background::setup(app.handle(), product)?;
             if product == DESK {
