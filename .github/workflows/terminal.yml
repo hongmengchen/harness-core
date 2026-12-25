@@ -51,7 +51,7 @@ jobs:
         shell: pwsh
         run: ./tests/install-npm.ps1 -Bin $env:COMMAND
       - name: Restore embedded skill
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && hashFiles('skills-lock.json') != ''
         run: npx --yes skills@1.10.1 install --frozen-lockfile --agent claude-code
       - name: Reminder protocol
         if: runner.os == 'Linux' && inputs.reminders
