@@ -24,6 +24,7 @@ on:
           - kube-token
           - npm-token
           - dev-quotes
+          - harness-local
 
 permissions:
   contents: read

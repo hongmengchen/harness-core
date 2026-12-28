@@ -8,6 +8,7 @@ const desktop=['git-branch-manager','harness-sessions','skill-stats']
 const nativeDesktop=['git-branch-manager','harness-sessions']
 const tokens=['argo-token','kube-token','npm-token']
 const guiOnly=['dev-quotes']
+const nativePlugins=['harness-local']
 const digest=data=>crypto.createHash('sha256').update(data).digest('hex')
 function assert(ok,message){if(!ok)throw Error(message)}
 const {validate,validPath}=require('../dist/manifest-v2.cjs')
@@ -45,7 +46,7 @@ function stage(id){
  return res
 }
 function build(id,dir){
- assert([...desktop,...tokens,...guiOnly].includes(id),'unknown product')
+ assert([...desktop,...tokens,...guiOnly,...nativePlugins].includes(id),'unknown product')
  const m=JSON.parse(fs.readFileSync('v2/plugin.json'))
  assert(id===m.id,'incorrect tool')
  clean('v2/out')
@@ -66,6 +67,11 @@ function build(id,dir){
   }
  }else if(guiOnly.includes(id)){
    assert(m.entries.gui && Object.keys(m.entries).length === 1 && m.permissions.length === 0 && m.methods.length === 0,'GUI-only plugin must not request permissions, methods, or other entries')
+   copy('v2/ui','ui')
+ }else if(nativePlugins.includes(id)){
+   const native=path.join('native','dist',id+'.exe')
+   assert(fs.existsSync(native),'Rust native binary missing. Run v2/build.ps1 -Stage Plugins first.')
+   copy(native,id+'.exe')
    copy('v2/ui','ui')
  }else if(nativeDesktop.includes(id)){
   const native=path.join('native','dist',id+'.exe')

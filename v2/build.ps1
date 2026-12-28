@@ -3,7 +3,7 @@
 param(
     [ValidateSet('All', 'Core', 'Terminal', 'Plugins', 'Desk', 'Installers')]
     [string] $Stage = 'All',
-    [ValidateSet('all', 'harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'harness-terminal', 'argo-token', 'kube-token', 'npm-token', 'dev-quotes')]
+    [ValidateSet('all', 'harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'harness-terminal', 'argo-token', 'kube-token', 'npm-token', 'dev-quotes', 'harness-local')]
     [string] $Target = 'all',
     [switch] $Bootstrap,
     [switch] $DryRun,
@@ -174,7 +174,7 @@ if (-not $DryRun -and (-not $IsWindows -or [Runtime.InteropServices.RuntimeInfor
     throw 'This build requires Windows x64.'
 }
 $singleTarget = $Target -ne 'all'
-$selectedPlugins = @(if (-not $singleTarget -or $Target -eq 'harness-desk') { $plugins } elseif ($Target -in $plugins -or $Target -eq 'dev-quotes') { $Target })
+$selectedPlugins = @(if (-not $singleTarget -or $Target -eq 'harness-desk') { $plugins } elseif ($Target -in $plugins -or $Target -in 'dev-quotes','harness-local') { $Target })
 $selectedApps = @(if (-not $singleTarget) { $apps } elseif ($Target -in $apps) { $Target })
 $requiredRepos = if (-not $singleTarget -or $Target -eq 'harness-desk') {
     $plugins + @('harness-core', 'harness-desk')
@@ -240,6 +240,16 @@ if ($selectedPlugins.Count -gt 0 -and $Stage -in 'All','Plugins') {
             }
         }
         if ($id -eq 'dev-quotes') { Invoke-BuildStep $id 'node.exe' @('--test') }
+        if ($id -eq 'harness-local') {
+            $nativeManifest = Join-Path $root "$id/Cargo.toml"
+            Invoke-BuildStep $id 'cargo.exe' @('test','--locked','--manifest-path',$nativeManifest)
+            Invoke-BuildStep $id 'cargo.exe' @('build','--release','--locked','--manifest-path',$nativeManifest,'--target',$rustTarget)
+            $nativeSource = Join-Path $work "rust/$rustTarget/release/$id.exe"
+            if (-not (Test-Path -LiteralPath $nativeSource -PathType Leaf)) { throw "[$id] Rust native binary missing" }
+            $nativeDist = Join-Path $root "$id/native/dist"
+            [void][IO.Directory]::CreateDirectory($nativeDist)
+            Copy-Item -LiteralPath $nativeSource -Destination (Join-Path $nativeDist "$id.exe") -Force
+        }
         Invoke-BuildStep $id 'node.exe' @($packer,$id,$candidate)
     }
     # Cross-plugin verification runs when all six candidates are freshly built together.
