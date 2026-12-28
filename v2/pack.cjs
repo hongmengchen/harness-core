@@ -56,7 +56,10 @@ function build(id,dir){
   const args=id==='skill-stats'?['-tags','plugin','-ldflags','-s -w']:['-ldflags','-s -w -X main.version='+m.version]
   const binary=id==='skill-stats'?'stats-worker.exe':id+'.exe'
   execFileSync('go',['build','-trimpath',...args,'-o',path.join(pkg,binary),'.'],{stdio:'inherit',windowsHide:true,env:{...process.env,GOWORK:'off',GOOS:'windows',GOARCH:'amd64'}})
-  if(tokens.includes(id)&&fs.existsSync('v2/ui'))copy('v2/ui','ui')
+  if(tokens.includes(id)&&fs.existsSync('v2/ui')){
+   copy('v2/ui','ui')
+   copy(path.join(core,'v2/credential-ui.js'),'ui/credential-ui.js')
+  }
   if(id==='skill-stats'){
    for(const f of ['backend.cjs','runtime/terminal.cjs','cli.cjs'])copy(f)
    copy('web','ui')
@@ -84,6 +87,7 @@ function build(id,dir){
    copy(path.join(core,'v2/bridge.js'),'ui/bridge-v2.js')
    const file=path.join(pkg,m.entries.gui)
    let html=fs.readFileSync(file,'utf8').replace(/<head>/i,'<head><meta name="hd-split" content="'+Number(m.contributes?.split||0)+'"><script src="./bridge-v2.js"></script>')
+   if(tokens.includes(id))html=html.replace('<script src="./bridge-v2.js"></script>','<script src="./bridge-v2.js"></script><script src="./credential-ui.js"></script>')
    if(!guiOnly.includes(id))html=html.replace("default-src 'self';","default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost;")
    assert(html.includes('bridge-v2.js'),'missing document head')
    fs.writeFileSync(file,html)

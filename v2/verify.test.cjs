@@ -84,6 +84,10 @@ function extract(id, root) {
       assert.ok(m.methods.length > 0)
       assert.match(fs.readFileSync(path.join(root, m.entries.gui), 'utf8'), /src="\.\/bridge-v2\.js"/)
       assert.ok(fs.statSync(path.join(root, 'ui', 'bridge-v2.js')).size > 0)
+      const html = fs.readFileSync(path.join(root, m.entries.gui), 'utf8')
+      const scripts = ['bridge-v2.js', 'credential-ui.js', 'app.js'].map(name => html.indexOf('src="./' + name + '"'))
+      assert.ok(scripts[0] >= 0 && scripts[0] < scripts[1] && scripts[1] < scripts[2])
+      assert.ok(fs.statSync(path.join(root, 'ui', 'credential-ui.js')).size > 0)
     } else {
       assert.deepEqual(m.entries, { cli: native(id + '.exe'), tui: native(id + '.exe') })
       assert.deepEqual(m.methods, [])
