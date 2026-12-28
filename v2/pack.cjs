@@ -5,7 +5,7 @@ const {execFileSync}=require('node:child_process')
 const Zip=require('adm-zip')
 const core=path.dirname(__dirname)
 const desktop=['git-branch-manager','harness-sessions','skill-stats']
-const nativeDesktop=['git-branch-manager','harness-sessions']
+const nativeDesktop=['git-branch-manager','harness-sessions','skill-stats']
 const tokens=['argo-token','kube-token','npm-token']
 const guiOnly=['dev-quotes']
 const nativePlugins=['harness-local']
@@ -53,17 +53,11 @@ function build(id,dir){
  const pkg='v2/out/package'
  fs.mkdirSync(pkg)
  const copy=(src,name=src)=>cp(src,path.join(pkg,name))
- if(tokens.includes(id)||id==='skill-stats'){
-  const args=id==='skill-stats'?['-tags','plugin','-ldflags','-s -w']:['-ldflags','-s -w -X main.version='+m.version]
-  const binary=id==='skill-stats'?'stats-worker.exe':id+'.exe'
-  execFileSync('go',['build','-trimpath',...args,'-o',path.join(pkg,binary),'.'],{stdio:'inherit',windowsHide:true,env:{...process.env,GOWORK:'off',GOOS:'windows',GOARCH:'amd64'}})
-  if(tokens.includes(id)&&fs.existsSync('v2/ui')){
+ if(tokens.includes(id)){
+  execFileSync('go',['build','-trimpath','-ldflags','-s -w -X main.version='+m.version,'-o',path.join(pkg,id+'.exe'),'.'],{stdio:'inherit',windowsHide:true,env:{...process.env,GOWORK:'off',GOOS:'windows',GOARCH:'amd64'}})
+  if(fs.existsSync('v2/ui')){
    copy('v2/ui','ui')
    copy(path.join(core,'v2/credential-ui.js'),'ui/credential-ui.js')
-  }
-  if(id==='skill-stats'){
-   for(const f of ['backend.cjs','runtime/terminal.cjs','cli.cjs'])copy(f)
-   copy('web','ui')
   }
  }else if(guiOnly.includes(id)){
    assert(m.entries.gui && Object.keys(m.entries).length === 1 && m.permissions.length === 0 && m.methods.length === 0,'GUI-only plugin must not request permissions, methods, or other entries')
@@ -77,7 +71,7 @@ function build(id,dir){
   const native=path.join('native','dist',id+'.exe')
   assert(fs.existsSync(native),'Rust native binary missing. Run v2/build.ps1 -Stage Plugins first.')
   copy(native,id+'.exe')
-  copy(path.join('bundled',id,'dist'),'ui')
+  copy(id==='skill-stats'?'web':path.join('bundled',id,'dist'),'ui')
  }else{
   const src=path.join('bundled',id)
   for(const f of fs.readdirSync(src)){

@@ -239,6 +239,16 @@ if ($selectedPlugins.Count -gt 0 -and $Stage -in 'All','Plugins') {
                 Copy-Item -LiteralPath $nativeSource -Destination (Join-Path $nativeDist "$id.exe") -Force
             }
         }
+        if ($id -eq 'skill-stats') {
+            $nativeManifest = Join-Path $root "$id/native/Cargo.toml"
+            Invoke-BuildStep $id 'cargo.exe' @('test','--locked','--manifest-path',$nativeManifest)
+            Invoke-BuildStep $id 'cargo.exe' @('build','--release','--locked','--manifest-path',$nativeManifest,'--target',$rustTarget)
+            $nativeSource = Join-Path $work "rust/$rustTarget/release/$id-native.exe"
+            if (-not (Test-Path -LiteralPath $nativeSource -PathType Leaf)) { throw "[$id] Rust native binary missing" }
+            $nativeDist = Join-Path $root "$id/native/dist"
+            [void][IO.Directory]::CreateDirectory($nativeDist)
+            Copy-Item -LiteralPath $nativeSource -Destination (Join-Path $nativeDist "$id.exe") -Force
+        }
         if ($id -eq 'dev-quotes') { Invoke-BuildStep $id 'node.exe' @('--test') }
         if ($id -eq 'harness-local') {
             $nativeManifest = Join-Path $root "$id/Cargo.toml"
