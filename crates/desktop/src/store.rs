@@ -128,7 +128,12 @@ impl Store {
     pub fn inventory(&self) -> R<Vec<Value>> {
         let mut index = self.index()?;
         let mut items = vec![];
-        for id in BUILTINS.into_iter().chain(TOKENS).chain(GUI_ONLY) {
+        for id in BUILTINS
+            .into_iter()
+            .chain(TOKENS)
+            .chain(GUI_ONLY)
+            .chain(NATIVE_PLUGINS)
+        {
             let slot = index.slots.remove(id).unwrap_or_default();
             if slot.removed || slot.active.is_none() {
                 continue;
