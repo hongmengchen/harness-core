@@ -35,6 +35,7 @@ const config = {
   branch: s,
   minutes: n,
   'upstream?': s,
+  'allowDirtySync?': b,
   'logoPath?': 'string?',
   'enabled?': b,
   'cleanupEnabled?': b,
@@ -575,7 +576,7 @@ export const definitions: Record<string, Definition> = {
       SyncResult: { message: s, state: 'GitState', time: s, 'skipped?': b },
       BranchIndex: { branches: ['Branch'], base: s, baseExists: b, baseOptions: [s] },
       BranchResult: { data: 'BranchIndex', updatedAt: n, refreshing: b, 'error?': s },
-      Change: { path: s, status: s, 'staged?': b, 'unstaged?': b, 'untracked?': b, 'name?': s },
+      Change: { path: s, status: s, 'version?': s, 'staged?': b, 'unstaged?': b, 'untracked?': b, 'name?': s },
     },
     methods: {
       initial: [{ 'caller?': 'enum:terminal' }, { config: 'Settings', state: 'GitState', platform: s }],
@@ -616,9 +617,9 @@ export const definitions: Record<string, Definition> = {
           'modified?': s,
         },
       ],
-      'change-action': [{ path: s, file: s, action: s }, b],
+      'change-action': [{ path: s, file: s, action: s, 'version?': s }, b],
       'trash-batch': [
-        { path: s, files: [s] },
+        { path: s, files: [s], 'versions?': [s] },
         { moved: [s], failed: [{ file: s, message: s }] },
       ],
       configure: [{ config: 'Repository' }, 'Repository'],
