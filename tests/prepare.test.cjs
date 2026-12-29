@@ -53,6 +53,7 @@ test('Offline preparation checks all fourteen digests before writing the package
         id,
         name: id,
         version: '1.2.3',
+        minDeskVersion: id === 'harness-connect' ? '2.2.0' : undefined,
         protocol: 2,
         platforms: ['win32-x64'],
         engines: { harnessDesk: '^2.0.0' },
@@ -67,6 +68,7 @@ test('Offline preparation checks all fourteen digests before writing the package
         id,
         name: id,
         version: manifest.version,
+        minDeskVersion: manifest.minDeskVersion,
         protocol: 2,
         platform: 'win32-x64',
         permissions: [],
@@ -83,7 +85,7 @@ test('Offline preparation checks all fourteen digests before writing the package
   prepare(root, out, '2.0.0', core)
   const catalog = JSON.parse(fs.readFileSync(path.join(out, 'stable.json')))
   assert.equal(catalog.length, 9)
-  assert.ok(catalog.some((entry) => entry.id === 'harness-connect'))
+  assert.equal(catalog.find((entry) => entry.id === 'harness-connect').minDeskVersion, '2.2.0')
   assert.ok(catalog.every((p) => p.version === '1.2.3' && !p.builtin))
   assert.match(fs.readFileSync(path.join(out, 'harness-sessions.md'), 'utf8'), /2\.0\.1.*1\.2\.3/)
   assert.throws(() => prepare(root, out, '2.0.0', core), /EEXIST/)

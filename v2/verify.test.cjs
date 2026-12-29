@@ -64,6 +64,7 @@ function extract(id, root) {
   assert.deepEqual(readJSON(path.join(root, 'plugin.json')), m)
   assert.equal(m.name, info.name)
   assert.equal(m.version, info.version)
+  assert.equal(m.minDeskVersion, info.minDeskVersion)
   assert.deepEqual(m.permissions, info.permissions)
   assert.deepEqual([...m.permissions].sort(), [...(desktop[id] || optional[id] || [])].sort())
   assert.deepEqual(m.platforms, [info.platform])
@@ -503,7 +504,7 @@ function archive(edit = () => {}) {
 test('reject tampered data or mismatched package identity', () => {
   const [bytes, info] = archive()
   assert.deepEqual(unpack(bytes, info), fixture)
-  for (const patch of [{ id: 'different' }, { version: '9.0.0' }, { sha256: '0'.repeat(64) }]) {
+  for (const patch of [{ id: 'different' }, { version: '9.0.0' }, { minDeskVersion: '9.0.0' }, { sha256: '0'.repeat(64) }]) {
     assert.throws(() => unpack(bytes, { ...info, ...patch }))
   }
 })

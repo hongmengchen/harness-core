@@ -28,6 +28,7 @@ pub struct Store {
     pub payload: PathBuf,
     pub cache: PathBuf,
     pub product: String,
+    pub version: semver::Version,
 }
 pub fn save(path: &Path, value: &impl Serialize) -> R<()> {
     let parent = path.parent().ok_or("目录不可用")?;
@@ -47,7 +48,7 @@ fn read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> R<T> {
     }
 }
 impl Store {
-    pub fn new(payload: PathBuf, product: &str) -> R<Self> {
+    pub fn new(payload: PathBuf, product: &str, version: semver::Version) -> R<Self> {
         let data = dirs::home_dir()
             .ok_or("无法定位用户目录")?
             .join(".config/hmck/v2");
@@ -59,6 +60,7 @@ impl Store {
             cache,
             payload,
             product: product.to_owned(),
+            version,
         })
     }
     pub fn settings_path(&self) -> PathBuf {
@@ -110,6 +112,18 @@ impl Store {
         }
         Ok(self.payload.join("plugins").join(id))
     }
+    pub fn manifest(&self, root: &Path, id: &str) -> R<Manifest> {
+        let m = Manifest::read(root, id)?;
+        if self.product == DESK {
+            if let Some(min) = &m.min_desk_version {
+                let required = semver::Version::parse(min).map_err(err)?;
+                if self.version.cmp_precedence(&required).is_lt() {
+                    return Err(format!("需要 Harness Desk {min} 或更高版本"));
+                }
+            }
+        }
+        Ok(m)
+    }
     pub fn lookup(&self, id: &str) -> R<(PathBuf, Manifest)> {
         let slot = if self.product == DESK {
             self.index()?.slots.remove(id).unwrap_or_default()
@@ -123,7 +137,7 @@ impl Store {
             return Err("插件已停用".into());
         }
         let root = self.root(id, &slot)?;
-        Ok((root.clone(), Manifest::read(&root, id)?))
+        Ok((root.clone(), self.manifest(&root, id)?))
     }
     pub fn inventory(&self) -> R<Vec<Value>> {
         let mut index = self.index()?;
@@ -139,7 +153,7 @@ impl Store {
                 continue;
             }
             let root = self.root(id, &slot)?;
-            match Manifest::read(&root,id){
+            match self.manifest(&root,id){
  Ok(m)=>items.push(json!({"id":id,"name":m.name,"version":m.version,"enabled":!slot.disabled,"locked":slot.locked,"builtin":false,"permissions":m.permissions,"contributes":m.contributes,"gui":m.entries.gui.map(|f|root.join(f))})),
  Err(e)=>items.push(json!({"id":id,"name":id,"version":"—","enabled":false,"locked":slot.locked,"builtin":false,"error":e,"permissions":[]}))
  }
@@ -152,6 +166,7 @@ pub fn fixture() -> (tempfile::TempDir, Store) {
     let d = tempfile::tempdir().unwrap();
     let s = Store {
         product: DESK.into(),
+        version: semver::Version::new(2, 3, 0),
         payload: d.path().join("payload"),
         cache: d.path().join("cache"),
         data: d.path().join("config/v2"),

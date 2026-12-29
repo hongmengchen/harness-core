@@ -91,6 +91,12 @@ cargo test --manifest-path ./harness-desk/src-tauri/Cargo.toml --locked --test w
 - Core 工作流 v2-integration.yml 从 main 手动触发。输入 revisions 为十一款产品的仓库名到已审核 40 位提交 SHA 的 JSON 映射，Core 由工作流提交锁定。使用只读权限，输出候选构建和 revisions.json，不负责发布。重构分支变更 v2/revisions.json 时也会自动构建。
 - Tauri updater 使用每个应用自己的公钥和 GitHub `releases/latest/download/latest.json` 清单。私钥只允许出现在发布环境中，四个仓库分别使用 `TAURI_SIGNING_PRIVATE_KEY_HARNESS_DESK`、`TAURI_SIGNING_PRIVATE_KEY_GIT_BRANCH_MANAGER`、`TAURI_SIGNING_PRIVATE_KEY_HARNESS_SESSIONS` 和 `TAURI_SIGNING_PRIVATE_KEY_SKILL_STATS`。普通本地构建会生成安装包但跳过签名更新产物，发布构建传 `-UpdaterArtifacts` 后才会生成签名文件。
 
+### 插件所需的最低 HD 版本
+
+从 HD 2.3.0 开始，插件中心可以展示宿主还不认识的官方目录条目。新增插件或依赖新宿主功能时，在插件的 `v2/plugin.json` 顶层写明 `"minDeskVersion": "2.3.0"`（按实际最低版本填写）。打包和发布会将最低版本及中文名称写入目录。现有的 `engines.harnessDesk` 仍表示协议 2 的兼容范围。未标最低版本且宿主不认识的插件会提示更新 HD。
+
+版本号来自正在运行的 HD。展示条目不会授予执行权限，下载、解包、启用和回退仍受宿主的官方名单与清单校验限制。已安装旧版本可以继续使用，新版本不兼容时会跳过自动更新和批量更新。早于 HD 2.3.0 的客户端需要先升级一次，才能看到后续新增的插件。
+
 ### 稳定版构建与应用内更新
 
 1. 把十一个仓库已审核的提交写入 `v2/revisions.json`。四个应用的版本来自各自的 Tauri 配置。更新 `v2/release-notes.json` 中对应的版本和简短说明。检查来源、锁文件、接口和隐私扫描后合入 Core 主分支。

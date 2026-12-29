@@ -8,18 +8,55 @@ use std::{
     time::Duration,
 };
 const LIMIT: u64 = 256 * 1024 * 1024;
-fn valid(x: &Value) -> bool {
+// Treat the remote catalogue as display data. Only the native registry can grant
+// execution rights, even for entries that claim to support this Desk version.
+fn discoverable(x: &Value) -> bool {
     let id = x["id"].as_str().unwrap_or_default();
-    official(id)
-        && x["protocol"] == 2
-        && x["platform"] == "win32-x64"
-        && x["permissions"].is_array()
-        && x["version"]
-            .as_str()
+    let text = |v: &Value| {
+        v.as_str().is_some_and(|s| {
+            !s.trim().is_empty() && s.len() <= 256 && !s.chars().any(char::is_control)
+        })
+    };
+    let version = |v: &Value| {
+        v.as_str()
             .is_some_and(|s| semver::Version::parse(s).is_ok())
+    };
+    id.len() <= 63
+        && id.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && safe(id)
+        && x.get("name").is_none_or(text)
+        && x.get("label").is_none_or(text)
+        && x.get("notes").is_none_or(Value::is_string)
+        && x["protocol"].as_u64().is_some_and(|n| n >= 2)
+        && x["platform"] == "win32-x64"
+        && x["permissions"]
+            .as_array()
+            .is_some_and(|p| p.iter().all(text))
+        && version(&x["version"])
+        && x.get("minDeskVersion").is_none_or(version)
         && x["sha256"]
             .as_str()
             .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+}
+fn installable(s: &Store, x: &Value) -> R<()> {
+    if !discoverable(x) {
+        return Err("目录条目无效".into());
+    }
+    if let Some(min) = x["minDeskVersion"].as_str() {
+        if s.version
+            .cmp_precedence(&semver::Version::parse(min).map_err(err)?)
+            .is_lt()
+        {
+            return Err(format!("需要 Harness Desk {min} 或更高版本"));
+        }
+    }
+    if !official(x["id"].as_str().unwrap()) || x["protocol"] != 2 {
+        return Err("请先更新 Harness Desk，再安装此插件".into());
+    }
+    Ok(())
 }
 async fn get(url: &str, limit: u64) -> R<Vec<u8>> {
     let mut resp = reqwest::Client::builder()
@@ -41,45 +78,48 @@ async fn get(url: &str, limit: u64) -> R<Vec<u8>> {
     }
     Ok(data)
 }
-pub async fn list(s: &Store) -> R<Vec<Value>> {
-    let mut items: Vec<Value> =
-        serde_json::from_slice(&fs::read(s.payload.join("catalog.json")).map_err(err)?)
-            .map_err(err)?;
-    items.retain(valid);
-    for x in &mut items {
-        x["local"] = true.into();
+fn merge(s: &Store, items: &mut Vec<Value>, catalog: Vec<Value>, local: bool) {
+    let parse = |v: &Value| semver::Version::parse(v["version"].as_str().unwrap()).unwrap();
+    for mut x in catalog.into_iter().filter(discoverable) {
+        if (!local && parse(&x).pre.is_empty() != s.version.pre.is_empty())
+            || (local && !official(x["id"].as_str().unwrap()))
+        {
+            continue;
+        }
+        if x["name"].is_null() {
+            x["name"] = x["id"].clone();
+        }
+        x["local"] = local.into();
+        x["requiresDeskUpdate"] = installable(s, &x).is_err().into();
+        if let Some(existing) = items.iter_mut().find(|i| i["id"] == x["id"]) {
+            if parse(&x) > parse(existing) {
+                *existing = x
+            }
+        } else {
+            items.push(x)
+        }
     }
-    let channel = if VERSION.contains('-') {
-        "beta"
-    } else {
+}
+pub async fn list(s: &Store) -> R<Vec<Value>> {
+    let local = serde_json::from_slice(&fs::read(s.payload.join("catalog.json")).map_err(err)?)
+        .map_err(err)?;
+    let mut items = vec![];
+    merge(s, &mut items, local, true);
+    let channel = if s.version.pre.is_empty() {
         "stable"
+    } else {
+        "beta"
     };
     let url=format!("https://raw.githubusercontent.com/hongmengchen/harness-desk/main/plugins/v2/{channel}.json");
     if let Ok(bytes) = get(&url, 1024 * 1024).await {
-        if let Ok(catalog) = serde_json::from_slice::<Vec<Value>>(&bytes) {
-            for mut x in catalog.into_iter().filter(valid) {
-                let parse =
-                    |v: &Value| semver::Version::parse(v["version"].as_str().unwrap()).unwrap();
-                if parse(&x).pre.is_empty() != (channel == "stable") {
-                    continue;
-                }
-                x["local"] = false.into();
-                if let Some(existing) = items.iter_mut().find(|i| i["id"] == x["id"]) {
-                    if parse(&x) > parse(existing) {
-                        *existing = x
-                    }
-                } else {
-                    items.push(x)
-                }
-            }
+        if let Ok(catalog) = serde_json::from_slice(&bytes) {
+            merge(s, &mut items, catalog, false);
         }
     }
     Ok(items)
 }
 pub async fn fetch(s: &Store, x: &Value) -> R<Vec<u8>> {
-    if !valid(x) {
-        return Err("目录条目无效".into());
-    }
+    installable(s, x)?;
     let id = x["id"].as_str().unwrap();
     let version = x["version"].as_str().unwrap();
     if x["local"] == true {
@@ -94,7 +134,8 @@ pub async fn fetch(s: &Store, x: &Value) -> R<Vec<u8>> {
     .await
 }
 pub fn stage(s: &Store, x: &Value, bytes: Vec<u8>) -> R<String> {
-    if !valid(x) || bytes.len() as u64 > LIMIT {
+    installable(s, x)?;
+    if bytes.len() as u64 > LIMIT {
         return Err("插件无效".into());
     }
     let id = x["id"].as_str().unwrap();
@@ -128,8 +169,11 @@ pub fn stage(s: &Store, x: &Value, bytes: Vec<u8>) -> R<String> {
         remaining = remaining.checked_sub(n).ok_or("解压内容超过限制")?;
     }
     let verify = |root: &std::path::Path| -> R<()> {
-        let m = Manifest::read(root, id)?;
-        if x["version"] != m.version || x["permissions"] != serde_json::json!(m.permissions) {
+        let m = s.manifest(root, id)?;
+        if x["version"] != m.version
+            || x["permissions"] != serde_json::json!(m.permissions)
+            || x["minDeskVersion"].as_str() != m.min_desk_version.as_deref()
+        {
             return Err("清单与目录不一致".into());
         }
         Ok(())
@@ -168,9 +212,15 @@ pub fn stage(s: &Store, x: &Value, bytes: Vec<u8>) -> R<String> {
 /// still in use (Windows file lock) is simply retried on the next sweep.
 pub fn prune_older_than(s: &Store, id: &str, grace: std::time::Duration) -> usize {
     let Ok(index) = s.index() else { return 0 };
-    let Some(slot) = index.slots.get(id) else { return 0 };
-    let (Some(active), keep) = (&slot.active, &slot.previous) else { return 0 };
-    let Ok(entries) = fs::read_dir(s.cache.join("plugins").join(id)) else { return 0 };
+    let Some(slot) = index.slots.get(id) else {
+        return 0;
+    };
+    let (Some(active), keep) = (&slot.active, &slot.previous) else {
+        return 0;
+    };
+    let Ok(entries) = fs::read_dir(s.cache.join("plugins").join(id)) else {
+        return 0;
+    };
     let mut removed = 0;
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -233,7 +283,7 @@ pub fn change(s: &Store, id: &str, action: &str, hash: Option<String>) -> R<()> 
             }
             _ => return Err("未知操作".into()),
         }
-        Manifest::read(&s.root(id, p)?, id)?;
+        s.manifest(&s.root(id, p)?, id)?;
         Ok(())
     })
 }
@@ -257,15 +307,103 @@ mod tests {
             data,
         )
     }
+    #[tokio::test]
+    async fn discovery_does_not_grant_install_rights() {
+        let (_temp, mut store) = fixture();
+        let (known, bytes) = package("2.1.0", "argo-token.exe");
+        let mut future = known.clone();
+        future["id"] = json!("future-tool");
+        future["name"] = json!("Future Tool");
+        future["local"] = json!(true);
+        future["requiresDeskUpdate"] = json!(false);
+        let mut newer = known.clone();
+        newer["version"] = json!("2.2.0");
+        newer["minDeskVersion"] = json!("2.4.0");
+        let mut items = vec![];
+        merge(&store, &mut items, vec![known.clone()], true);
+        assert_eq!(items[0]["requiresDeskUpdate"], false);
+        merge(
+            &store,
+            &mut items,
+            vec![future.clone(), newer.clone()],
+            false,
+        );
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["minDeskVersion"], "2.4.0");
+        assert_eq!(items[1]["name"], "Future Tool");
+        for entry in &mut items {
+            assert_eq!(entry["local"], false);
+            assert_eq!(entry["requiresDeskUpdate"], true);
+            entry["requiresDeskUpdate"] = false.into();
+            assert!(fetch(&store, entry)
+                .await
+                .unwrap_err()
+                .contains("Harness Desk"));
+            assert!(stage(&store, entry, bytes.clone())
+                .unwrap_err()
+                .contains("Harness Desk"));
+        }
+        assert!(!store.cache.exists());
+        store.version = semver::Version::new(2, 4, 0);
+        assert!(installable(&store, &newer).is_ok());
+        assert!(installable(&store, &future).is_err());
+        let mut next_protocol = known.clone();
+        next_protocol["protocol"] = json!(3);
+        assert!(discoverable(&next_protocol));
+        assert!(installable(&store, &next_protocol).is_err());
+        for (field, bad) in [
+            ("id", json!("../future")),
+            ("id", json!("CON")),
+            ("id", json!("con")),
+            ("platform", json!("another-os")),
+            ("sha256", json!("bad")),
+            ("name", json!({})),
+            ("permissions", json!([false])),
+            ("version", json!("2")),
+            ("minDeskVersion", json!("latest")),
+        ] {
+            let mut invalid = known.clone();
+            invalid[field] = bad;
+            assert!(!discoverable(&invalid), "{field}");
+        }
+    }
+
+    #[test]
+    fn a_new_minimum_does_not_break_the_installed_version() {
+        let (_temp, mut store) = fixture();
+        let id = "argo-token";
+        let (current, bytes) = package("2.1.0", "argo-token.exe");
+        let hash = stage(&store, &current, bytes).unwrap();
+        change(&store, id, "install", Some(hash)).unwrap();
+        let (mut update, bytes) = package("2.2.0", "argo-token.exe");
+        update["minDeskVersion"] = json!("2.4.0");
+        assert!(stage(&store, &update, bytes).is_err());
+        assert_eq!(store.lookup(id).unwrap().1.version, "2.1.0");
+        let (root, _) = store.lookup(id).unwrap();
+        let path = root.join("plugin.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        manifest["minDeskVersion"] = json!("2.4.0");
+        fs::write(path, manifest.to_string()).unwrap();
+        assert!(store.lookup(id).is_err());
+        assert_eq!(store.inventory().unwrap()[0]["enabled"], false);
+        store.version = semver::Version::new(2, 4, 0);
+        assert!(store.lookup(id).is_ok());
+    }
+
     #[test]
     fn connect_and_sessions_install_from_candidate() {
-        let Some(dir) = std::env::var_os("HMCK_CANDIDATE") else { return };
+        let Some(dir) = std::env::var_os("HMCK_CANDIDATE") else {
+            return;
+        };
         let dir = std::path::PathBuf::from(dir);
-        if !dir.join("harness-connect.json").is_file() { return }
+        if !dir.join("harness-connect.json").is_file() {
+            return;
+        }
         let (_temp, s) = fixture();
         for id in ["harness-connect", "harness-sessions"] {
-            let row: Value = serde_json::from_slice(&fs::read(dir.join(format!("{id}.json"))).unwrap()).unwrap();
-            assert!(valid(&row));
+            let row: Value =
+                serde_json::from_slice(&fs::read(dir.join(format!("{id}.json"))).unwrap()).unwrap();
+            installable(&s, &row).unwrap();
             let bytes = fs::read(dir.join(format!("{id}-plugin.zip"))).unwrap();
             let hash = stage(&s, &row, bytes).unwrap();
             change(&s, id, "install", Some(hash)).unwrap();

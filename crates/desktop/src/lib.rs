@@ -127,7 +127,7 @@ async fn hd_toggle(
     host.change(&id, || {
         host.store.edit(&id, |p| {
             if enabled {
-                Manifest::read(&host.store.root(&id, p)?, &id)?;
+                host.store.manifest(&host.store.root(&id, p)?, &id)?;
             }
             p.disabled = !enabled;
             Ok(())
@@ -555,7 +555,11 @@ pub fn builder(product: &'static str, guard: Lifecycle) -> tauri::Builder<tauri:
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
-            let store = store::Store::new(app.path().resource_dir()?.join("payload"), product)?;
+            let store = store::Store::new(
+                app.path().resource_dir()?.join("payload"),
+                product,
+                app.package_info().version.clone(),
+            )?;
             app.manage(Host {
                 store,
                 guard,

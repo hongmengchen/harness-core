@@ -32,6 +32,8 @@ pub struct Manifest {
     pub id: String,
     pub name: String,
     pub version: String,
+    #[serde(default, rename = "minDeskVersion", skip_serializing_if = "Option::is_none")]
+    pub min_desk_version: Option<String>,
     pub protocol: u8,
     pub platforms: Vec<String>,
     pub engines: BTreeMap<String, String>,

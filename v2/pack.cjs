@@ -23,7 +23,7 @@ function unpack(data,expected,dest){
    assert(files.size<=5000&&(total+=e.header.size)<=256*1024*1024,'archive limit')
  }
  const m=validate(JSON.parse(zip.readAsText('plugin.json')),f=>!!zip.getEntry(f))
- assert(m.id===expected.id&&m.version===expected.version,'different manifest')
+ assert(m.id===expected.id&&m.version===expected.version&&m.minDeskVersion===expected.minDeskVersion,'different manifest')
  if(dest)zip.extractAllTo(dest,false)
  return m
 }
@@ -118,7 +118,7 @@ function build(id,dir){
  const zip=new Zip()
  zip.addLocalFolder(pkg)
  const data=zip.toBuffer()
- const info={id,name:m.name,version:m.version,sha256:digest(data),permissions:m.permissions,protocol:2,platform:'win32-x64'}
+ const info={id,name:m.name,label:m.contributes?.label,version:m.version,minDeskVersion:m.minDeskVersion,sha256:digest(data),permissions:m.permissions,protocol:2,platform:'win32-x64'}
  unpack(data,info)
  fs.mkdirSync(dir,{recursive:true})
  fs.writeFileSync(path.join(dir,id+'-plugin.zip'),data)
