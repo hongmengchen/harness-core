@@ -21,7 +21,7 @@ test('normalizeSecret restores escaped newlines from secret stores', () => {
   assert.equal(normalizeSecret('  a\\nb  '), 'a\nb')
 })
 
-test('key preflight accepts the matching key and rejects a different one', { skip: !hasCli && 'Tauri CLI is not installed' }, () => {
+test('key preflight accepts the matching key and rejects a different one', { skip: !hasCli && 'Tauri CLI is not installed' }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hmck-keypf-'))
   try {
     const a = generate(root, '第一组 key')
@@ -59,6 +59,38 @@ test('key preflight accepts the matching key and rejects a different one', { ski
     assert.equal(manifest.platforms['windows-x86_64'].url,
       'https://github.com/hongmengchen/harness-desk/releases/download/v2.1.0/Harness.Desk.2_2.1.0_x64-setup.exe')
     assert.ok(manifest.notes.trim())
+    const { publicInstaller } = await import('../v2/public-installers.mts')
+    const id = 'harness-desk'
+    const commit = 'a'.repeat(40)
+    const url = manifest.platforms['windows-x86_64'].url
+    const feed = 'https://github.com/hongmengchen/harness-desk/releases/latest/download/latest.json'
+    const app = {
+      productName: 'Harness Desk 2', version: '2.1.0',
+      plugins: { updater: { pubkey: a.pubkey, endpoints: [feed] } },
+    }
+    const files = new Map([
+      ['https://raw.githubusercontent.com/hongmengchen/harness-desk/' + commit + '/src-tauri/tauri.conf.json', app],
+      [feed, manifest],
+      [url, payload],
+      [url + '.sig', Buffer.from(signature)],
+    ])
+    const load = async key => {
+      assert(files.has(key), 'Unexpected download')
+      const entry = files.get(key)
+      return Buffer.isBuffer(entry) ? entry : Buffer.from(JSON.stringify(entry))
+    }
+    const checked = await publicInstaller(id, commit, load)
+    assert.equal(checked.name, path.basename(exe))
+    assert.deepEqual(checked.bytes, payload)
+    await assert.rejects(publicInstaller(id, 'main', load))
+    files.set(feed, { ...manifest, version: '2.0.0' })
+    await assert.rejects(publicInstaller(id, commit, load), /Latest release differs/)
+    files.set(feed, { ...manifest, platforms: { 'windows-x86_64': { url: 'https://example.org/other' } } })
+    await assert.rejects(publicInstaller(id, commit, load), /strictly equal/)
+    files.set(feed, manifest)
+    files.set(url, Buffer.from('corrupt'))
+    await assert.rejects(publicInstaller(id, commit, load), /installer signature/)
+
     fs.writeFileSync(exe, 'changed')
     assert.match(create().stderr, /Invalid installer signature/)
     fs.mkdirSync(path.join(root, 'demo', 'src-tauri'), { recursive: true })

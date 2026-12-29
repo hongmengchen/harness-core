@@ -98,6 +98,7 @@ cargo test --manifest-path ./harness-desk/src-tauri/Cargo.toml --locked --test w
 4. 在 Git Branch Manager 和 Skill Stats 各自的主分支触发 `sign-desktop.yml`，参数 `core_run` 使用同一编号。每个仓库只使用自己的签名密钥。核对 `provenance.json` 中的来源和 SHA-256。若仓库令牌无法下载 Core 的文件，会从相同的两个已核对提交重新构建，并将 `mode` 记为 `rebuild`。此时须单独验证待发布的安装包。
 5. 核对每个安装包与其 `.sig`，以及清单内的版本、签名和实际下载地址。`write-updater-manifest.cjs` 会用嵌入应用的公钥验证安装包与签名中的版本。发布时将产品专属的 `<id>-latest.json` 命名为 `latest.json`，在对应应用的稳定 Release 一起上传三个文件。首次使用尚未包含更新配置的早期版本需手动安装一次。
 6. 插件使用独立的 `desktop-v<版本>` 和对应的 ZIP、元数据文件。公开回读各文件并核对哈希后，再更新 HD 的 `plugins/v2/stable.json`。复验四个应用的 `releases/latest/download/latest.json`，确认应用更新与插件更新都能下载到各自的版本。
+7. 发布后在 Core 主分支运行 `v2-public.yml`。它从四个应用的公网更新地址读取清单，用固定提交中的公钥验证版本、签名和下载内容，再在一次性 Windows 环境实测安装、启动、渲染与卸载。
 
 不要把私钥写入仓库、构建日志或待分发目录。签名验证覆盖应用更新包，Windows 代码签名另行管理。
 

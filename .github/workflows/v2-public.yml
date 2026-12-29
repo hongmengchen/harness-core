@@ -1,0 +1,24 @@
+name: Verify public desktop updates
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'hongmengchen/harness-core' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: harness-core
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Download all four public updater feeds and verify signed installers
+        run: node harness-core/v2/public-installers.mts
+      - name: Exercise the exact public installers in a disposable VM
+        shell: pwsh
+        run: ./harness-core/v2/installed.ps1 -InstallerDir ./verified-installers
