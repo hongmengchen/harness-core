@@ -258,6 +258,27 @@ mod tests {
         )
     }
     #[test]
+    fn connect_and_sessions_install_from_candidate() {
+        let Some(dir) = std::env::var_os("HMCK_CANDIDATE") else { return };
+        let dir = std::path::PathBuf::from(dir);
+        if !dir.join("harness-connect.json").is_file() { return }
+        let (_temp, s) = fixture();
+        for id in ["harness-connect", "harness-sessions"] {
+            let row: Value = serde_json::from_slice(&fs::read(dir.join(format!("{id}.json"))).unwrap()).unwrap();
+            assert!(valid(&row));
+            let bytes = fs::read(dir.join(format!("{id}-plugin.zip"))).unwrap();
+            let hash = stage(&s, &row, bytes).unwrap();
+            change(&s, id, "install", Some(hash)).unwrap();
+            let (_, manifest) = s.lookup(id).unwrap();
+            assert_eq!(manifest.entries.gui.as_deref(), Some("ui/index.html"));
+            assert!(manifest.permissions.iter().any(|p| p == "lan"));
+        }
+        assert_eq!(s.inventory().unwrap().len(), 2);
+        change(&s, "harness-connect", "remove", None).unwrap();
+        assert_eq!(s.inventory().unwrap()[0]["id"], "harness-sessions");
+    }
+
+    #[test]
     fn install_and_discover_gui_only_quotes() {
         let (_dir, s) = fixture();
         let id = "dev-quotes";
