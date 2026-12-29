@@ -6,7 +6,7 @@ on:
       version:
         description: "Stable v2 version to build"
         required: true
-        default: "2.1.0"
+        default: "2.3.0"
         type: string
       target:
         description: "Target app/plugin to build ('all' for full release + cross-repo audit)"
