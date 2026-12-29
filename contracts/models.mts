@@ -292,7 +292,7 @@ export const definitions: Record<string, Definition> = {
       },
       Pin: { enabled: b, pendingOnly: b, onePerNote: b },
       NoteMember: { ...identity, title: s, workspace: s },
-      NoteTask: { pos: n, label: s, done: b, 'start?': n },
+      NoteTask: { pos: n, label: s, done: b, 'cancelled?': b, 'start?': n },
       NoteRow: {
         ...identity,
         title: s,
