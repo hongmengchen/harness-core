@@ -48,8 +48,9 @@ for (const entry of catalog) {
     compare(path.join(root, id, 'src-tauri/generated/web'), path.join(installed, 'ui'))
   }
 }
-// The catalog intentionally excludes the two separately installed plugins.
-for (const id of ['dev-quotes', 'harness-local']) {
+// Validate separately distributed plugins without bundling them into Desk.
+const separate = ['dev-quotes', 'harness-local', 'harness-connect']
+for (const id of separate) {
   const meta = read(path.join(candidate, id + '.json'))
   const bytes = record(path.join(candidate, id + '-plugin.zip'))
   assert.equal(meta.id, id)
@@ -94,7 +95,7 @@ for (const id of apps) {
   assert.equal(record(f).subarray(0, 2).toString(), 'MZ')
 }
 assert.equal(identifiers.size, 4)
-assert.equal(hashes.length, 13)
+assert.equal(hashes.length, 1 + tools.length + separate.length + apps.length)
 // Historical candidates predate the common desktop revision.
 if (fs.existsSync(path.join(root, desk, 'v2-ui/pnpm-lock.yaml'))) {
   assert.equal(revisions.size, 1, 'All four Tauri shells must use the same reviewed harness-desktop revision')

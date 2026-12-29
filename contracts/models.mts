@@ -79,6 +79,9 @@ const session: Fields = {
   'hiddenReason?': s,
 }
 export const definitions: Record<string, Definition> = {
+  'harness-connect': {
+    methods: { devices: [{ action: s, payload: o }, o], probe: [{ peer: s }, { protocol: n }] },
+  },
   'harness-local': {
     models: {
       LocalProcess: { name: s, pid: n, ports: [n], 'url?': s, 'cmd?': s, 'cwd?': s },
@@ -311,6 +314,8 @@ export const definitions: Record<string, Definition> = {
         revision: s,
         items: ['NoteTask'],
         reviewed: b,
+        'shared?': b,
+        'remote?': { device: s, title: s, writable: b, peer: s, share: s },
         noteId: s,
         sessions: ['NoteMember'],
       },
@@ -357,6 +362,7 @@ export const definitions: Record<string, Definition> = {
       ],
       'pet-selection': [{ selection: { $nullable: identity } }, 'null'],
       notebook: [noteAction, 'NoteResult'],
+      'note-connect': [noteAction, o],
       'session.reminder': [identity, { $nullable: { count: n, 'revision?': s, 'noteId?': s } }],
       'session.announced': [{ ...identity, revision: s }, 'null'],
       'open-project': [target, b],

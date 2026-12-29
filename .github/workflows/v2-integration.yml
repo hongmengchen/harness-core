@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       revisions:
-        description: "JSON object mapping ten official product ids to reviewed 40-character SHAs"
+        description: "JSON object mapping eleven official product ids to reviewed 40-character SHAs"
         required: true
         type: string
 permissions:
@@ -44,8 +44,8 @@ jobs:
         run: |
           if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:REVISIONS = Get-Content harness-core/v2/revisions.json -Raw }
           $pins = ConvertFrom-Json -AsHashtable $env:REVISIONS
-          $ids = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token','harness-local','dev-quotes'
-          if ($pins.Count -ne $ids.Count) { throw 'Expected ten pinned revisions' }
+          $ids = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token','harness-local','dev-quotes','harness-connect'
+          if ($pins.Count -ne $ids.Count) { throw 'Expected eleven pinned revisions' }
           git config --global core.longpaths true
           foreach ($id in $ids) {
             $rev = $pins[$id]
@@ -76,6 +76,9 @@ jobs:
           $env:HMCK_CANDIDATE = (Resolve-Path candidate).Path
           node --test harness-core/v2/verify.test.cjs
           if ($LASTEXITCODE) { throw 'Native response or packaged UI regression' }
+          ./harness-connect/sync.ps1 -Check
+          node harness-connect/verify.mjs harness-connect/native/dist/harness-connect.exe harness-sessions/native/dist/harness-sessions.exe
+          if ($LASTEXITCODE) { throw 'Cross-device notes regression' }
           node --test harness-core/v2/desktop.test.mts
           if ($LASTEXITCODE) { throw 'Desktop regression' }
           Set-Location harness-desk/v2-ui

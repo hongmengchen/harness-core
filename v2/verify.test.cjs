@@ -18,10 +18,10 @@ const { unpack, validate, validPath } = require('./pack.cjs')
 
 const desktop = {
   'git-branch-manager': ['git', 'filesystem', 'dialogs', 'external', 'trash', 'copy'],
-  'harness-sessions': ['history', 'dialogs', 'git', 'copy', 'external'],
+  'harness-sessions': ['history', 'dialogs', 'git', 'copy', 'external', 'lan'],
   'skill-stats': ['history', 'filesystem', 'copy']
 }
-const optional = { 'harness-local': ['filesystem','external','copy'], 'dev-quotes': [] }
+const optional = { 'harness-connect': ['lan'], 'harness-local': ['filesystem','external','copy'], 'dev-quotes': [] }
 const verifyAll = process.env.HD_VERIFY_ALL === '1'
 const tokens = ['argo-token', 'kube-token', 'npm-token']
 const sha256 = data => createHash('sha256').update(data).digest('hex')
@@ -314,6 +314,11 @@ async function checkNativeService(box, m, first) {
       const session = {provider:'codex', id:'00000000-0000-4000-8000-000000000001'}
       const note = await first.call('notebook', 'get', session, {})
       assert.equal(note.body, '')
+      if (m.methods.includes('note-connect')) {
+        const access = await first.call('note-connect', 'status', session, {})
+        assert.equal(access.bound, null)
+        assert.deepEqual(access.grants, [])
+      }
       assert.equal(typeof note.revision, 'string')
       assert.equal(await first.call('session.reminder', session.provider, session.id), null)
       assert.equal(await first.call('session.announced', session.provider, session.id, note.revision), null)
@@ -426,7 +431,12 @@ for (const id of [...Object.keys(desktop), ...tokens, ...(verifyAll ? Object.key
     try {
       assert.deepEqual(await first.call('$hello'), { protocol: 2, id })
       assert.ok((await first.request('fixture.unlisted')).error, 'unlisted method accepted')
-      if (id === 'harness-local') {
+      if (id === 'harness-connect') {
+        const status = await first.call('devices', 'status', {})
+        assert.equal(status.enabled, false)
+        assert.deepEqual(status.peers, [])
+        assert.ok(!('key' in status))
+      } else if (id === 'harness-local') {
         const result = await first.call('list')
         assert.deepEqual(result.envs,[])
         if (fs.existsSync(path.join(__dirname, '../../harness-local/v2/api/openapi.json'))) {

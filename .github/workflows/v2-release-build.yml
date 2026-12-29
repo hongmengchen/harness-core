@@ -25,6 +25,7 @@ on:
           - npm-token
           - dev-quotes
           - harness-local
+          - harness-connect
 
 permissions:
   contents: read
@@ -65,7 +66,7 @@ jobs:
       - name: Fetch reviewed revisions
         run: |
           $pins = Get-Content harness-core/v2/revisions.json -Raw | ConvertFrom-Json -AsHashtable
-          $allIds = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token','harness-local','dev-quotes'
+          $allIds = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token','harness-local','dev-quotes','harness-connect'
           $ids = if ($env:TARGET -eq 'all' -or $env:TARGET -eq 'harness-desk') { $allIds } else { @($env:TARGET) }
           git config --global core.longpaths true
           foreach ($id in $ids) {
@@ -185,6 +186,9 @@ jobs:
           $env:HMCK_CANDIDATE = (Resolve-Path candidate).Path
           node --test harness-core/v2/verify.test.cjs
           if ($LASTEXITCODE) { throw 'Native response or packaged UI regression' }
+          ./harness-connect/sync.ps1 -Check
+          node harness-connect/verify.mjs harness-connect/native/dist/harness-connect.exe harness-sessions/native/dist/harness-sessions.exe
+          if ($LASTEXITCODE) { throw 'Cross-device notes regression' }
           node --test harness-core/v2/desktop.test.mts
           if ($LASTEXITCODE) { throw 'Desktop regression' }
           Set-Location harness-desk/v2-ui

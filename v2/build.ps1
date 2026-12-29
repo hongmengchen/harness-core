@@ -3,14 +3,14 @@
 param(
     [ValidateSet('All', 'Core', 'Terminal', 'Plugins', 'Desk', 'Installers')]
     [string] $Stage = 'All',
-    [ValidateSet('all', 'harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'harness-terminal', 'argo-token', 'kube-token', 'npm-token', 'dev-quotes', 'harness-local')]
+    [ValidateSet('all', 'harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'harness-terminal', 'argo-token', 'kube-token', 'npm-token', 'dev-quotes', 'harness-local', 'harness-connect')]
     [string] $Target = 'all',
     [switch] $Bootstrap,
     [switch] $DryRun,
     [string] $RustBin,
     [switch] $UpdaterArtifacts,
     [string[]] $UpdaterApps = @('harness-desk', 'harness-sessions'),
-    [string] $Version = '2.1.0'
+    [string] $Version = '2.2.0'
 )
 
 Set-StrictMode -Version Latest
@@ -26,6 +26,15 @@ $rustTarget = 'x86_64-pc-windows-msvc'
 $desktop = @('git-branch-manager', 'harness-sessions', 'skill-stats')
 $plugins = $desktop + @('argo-token', 'kube-token', 'npm-token')
 $apps = @('harness-desk') + $desktop
+
+function Copy-NativePlugin([string] $Id, [string] $FileName) {
+    if ($DryRun) { return }
+    $nativeSource = Join-Path $work "rust/$rustTarget/release/$FileName"
+    if (-not (Test-Path -LiteralPath $nativeSource -PathType Leaf)) { throw "[$Id] Rust native binary missing" }
+    $nativeDist = Join-Path $root "$Id/native/dist"
+    [void][IO.Directory]::CreateDirectory($nativeDist)
+    Copy-Item -LiteralPath $nativeSource -Destination (Join-Path $nativeDist "$Id.exe") -Force
+}
 
 function Normalize-SigningSecret([string] $Value) {
     if (-not $Value) { return $Value }
@@ -205,7 +214,8 @@ if (-not $DryRun -and (-not $IsWindows -or [Runtime.InteropServices.RuntimeInfor
     throw 'This build requires Windows x64.'
 }
 $singleTarget = $Target -ne 'all'
-$selectedPlugins = @(if (-not $singleTarget) { $plugins + @('dev-quotes', 'harness-local') } elseif ($Target -eq 'harness-desk') { $plugins } elseif ($Target -in $plugins -or $Target -in 'dev-quotes','harness-local') { $Target })
+$optionalPlugins = @('dev-quotes', 'harness-local', 'harness-connect')
+$selectedPlugins = @(if (-not $singleTarget) { $plugins + $optionalPlugins } elseif ($Target -eq 'harness-desk') { $plugins } elseif ($Target -in $plugins -or $Target -in $optionalPlugins) { $Target })
 $selectedApps = @(if (-not $singleTarget) { $apps } elseif ($Target -in $apps) { $Target })
 $requiredRepos = if (-not $singleTarget -or $Target -eq 'harness-desk') {
     $selectedPlugins + @('harness-core', 'harness-desk')
@@ -270,41 +280,29 @@ if ($selectedPlugins.Count -gt 0 -and $Stage -in 'All','Plugins') {
             $nativeManifest = Join-Path $root "$id/native/Cargo.toml"
             if (Test-Path -LiteralPath $nativeManifest) {
                 Invoke-BuildStep $id 'cargo.exe' @('build','--release','--locked','--manifest-path',$nativeManifest,'--target',$rustTarget)
-                $nativeSource = Join-Path $work "rust/$rustTarget/release/$id-native.exe"
-                if (-not (Test-Path -LiteralPath $nativeSource -PathType Leaf)) { throw "[$id] Rust native binary missing" }
-                $nativeDist = Join-Path $root "$id/native/dist"
-                [void][IO.Directory]::CreateDirectory($nativeDist)
-                Copy-Item -LiteralPath $nativeSource -Destination (Join-Path $nativeDist "$id.exe") -Force
+                Copy-NativePlugin $id "$id-native.exe"
             }
         }
         if ($id -eq 'skill-stats') {
             $nativeManifest = Join-Path $root "$id/native/Cargo.toml"
             Invoke-BuildStep $id 'cargo.exe' @('test','--locked','--manifest-path',$nativeManifest)
             Invoke-BuildStep $id 'cargo.exe' @('build','--release','--locked','--manifest-path',$nativeManifest,'--target',$rustTarget)
-            $nativeSource = Join-Path $work "rust/$rustTarget/release/$id-native.exe"
-            if (-not (Test-Path -LiteralPath $nativeSource -PathType Leaf)) { throw "[$id] Rust native binary missing" }
-            $nativeDist = Join-Path $root "$id/native/dist"
-            [void][IO.Directory]::CreateDirectory($nativeDist)
-            Copy-Item -LiteralPath $nativeSource -Destination (Join-Path $nativeDist "$id.exe") -Force
+            Copy-NativePlugin $id "$id-native.exe"
         }
         if ($id -eq 'skill-stats' -and (Test-Path -LiteralPath (Join-Path $root "$id/pnpm-lock.yaml"))) {
             Initialize-NodeProject $id
             Invoke-BuildStep $id 'pnpm.cmd' @('run','typecheck')
         }
         if ($id -eq 'dev-quotes') { Invoke-BuildStep $id 'node.exe' @('--test') }
-        if ($id -eq 'harness-local') {
-            $nativeManifest = Join-Path $root "$id/Cargo.toml"
+        if ($id -in 'harness-local','harness-connect') {
+            $nativeManifest = if ($id -eq 'harness-connect') { Join-Path $root "$id/native/Cargo.toml" } else { Join-Path $root "$id/Cargo.toml" }
             Invoke-BuildStep $id 'cargo.exe' @('test','--locked','--manifest-path',$nativeManifest)
             Invoke-BuildStep $id 'cargo.exe' @('build','--release','--locked','--manifest-path',$nativeManifest,'--target',$rustTarget)
-            $nativeSource = Join-Path $work "rust/$rustTarget/release/$id.exe"
-            if (-not (Test-Path -LiteralPath $nativeSource -PathType Leaf)) { throw "[$id] Rust native binary missing" }
-            $nativeDist = Join-Path $root "$id/native/dist"
-            [void][IO.Directory]::CreateDirectory($nativeDist)
-            Copy-Item -LiteralPath $nativeSource -Destination (Join-Path $nativeDist "$id.exe") -Force
+            Copy-NativePlugin $id "$id.exe"
         }
         Invoke-BuildStep $id 'node.exe' @($packer,$id,$candidate)
     }
-    # Verify all eight packages together, or the six offline packages for a Desk-only build.
+    # Verify all nine packages together, or the six offline packages for a Desk-only build.
     if (-not $singleTarget -or $Target -eq 'harness-desk') {
         Invoke-BuildStep 'harness-core' 'node.exe' @('--test','v2/verify.test.cjs')
     }

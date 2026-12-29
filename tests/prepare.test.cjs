@@ -24,7 +24,9 @@ const sums = (names) => names.map((name) => '1'.repeat(64) + '  ' + name).join('
 test('Preview inventory rejects missing, ambiguous or unreviewed product combinations', () => {
   const check = (files, revisions = pins) => layout(revisions, core, reviewed, sums(files), '2.0.0')
   const { checksums, installers } = check(files)
-  assert.equal(checksums.size, 13)
+  assert.equal(checksums.size, 14)
+  assert.ok(checksums.has('harness-connect-plugin.zip'))
+  assert.throws(() => check(files.filter((file) => file !== 'harness-connect-plugin.zip')), /Incomplete candidate/)
   assert.equal(installers.get('skill-stats').release, '2.0.3')
   assert.throws(() => check(files.slice(1)), /Incomplete candidate/)
   assert.throws(() => check(files.concat(files[1])), /duplicate checksum/)
@@ -33,7 +35,7 @@ test('Preview inventory rejects missing, ambiguous or unreviewed product combina
   assert.throws(() => layout(pins, core, reviewed, sums(files), '2.8.0'), /Unexpected Desk/)
 })
 
-test('Offline preparation checks all thirteen digests before writing the package directories', (t) => {
+test('Offline preparation checks all fourteen digests before writing the package directories', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prepare-fixture-'))
   t.after(() => fs.rmSync(root, { force: true, recursive: true }))
   const candidate = path.join(root, 'candidate')
@@ -80,7 +82,8 @@ test('Offline preparation checks all thirteen digests before writing the package
   fs.writeFileSync(list, checksums.join('\n'))
   prepare(root, out, '2.0.0', core)
   const catalog = JSON.parse(fs.readFileSync(path.join(out, 'stable.json')))
-  assert.equal(catalog.length, 8)
+  assert.equal(catalog.length, 9)
+  assert.ok(catalog.some((entry) => entry.id === 'harness-connect'))
   assert.ok(catalog.every((p) => p.version === '1.2.3' && !p.builtin))
   assert.match(fs.readFileSync(path.join(out, 'harness-sessions.md'), 'utf8'), /2\.0\.1.*1\.2\.3/)
   assert.throws(() => prepare(root, out, '2.0.0', core), /EEXIST/)

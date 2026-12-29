@@ -54,16 +54,19 @@ export type Args<M extends Method> = Parameters<(typeof operations)[M]>
 export type Result<M extends Method> = Awaited<ReturnType<(typeof operations)[M]>>
 export function invoke<M extends Method>(method: M, ...args: Args<M>): Promise<Result<M>> {
   if (!Object.hasOwn(operations, method)) throw Error('Invalid plugin method')
-  const call = operations[method] as (...args: Args<M>) => Promise<Result<M>>
+  const call = operations[method] as ${calls.length <= 2 ? 'unknown as ' : ''}(...args: Args<M>) => Promise<Result<M>>
   return call(...args)
 }
 `
 }
 
+const selected = process.argv.filter(arg => arg.startsWith('--plugin=')).map(arg => arg.slice(9))
+for (const name of selected) if (!Object.hasOwn(definitions, name)) throw Error('Unknown plugin: ' + name)
 for (const [id, def] of Object.entries(definitions)) {
+  if (selected.length && !selected.includes(id)) continue
   const folder = resolve(root, id, 'v2')
   if (!existsSync(folder)) {
-    if (process.argv.includes('--all')) throw Error('Missing checkout: ' + id)
+    if (selected.length || process.argv.includes('--all')) throw Error('Missing checkout: ' + id)
     continue
   }
   const manifest = JSON.parse(read(join(folder, 'plugin.json')))
