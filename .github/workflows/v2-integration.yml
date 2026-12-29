@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       revisions:
-        description: "JSON object mapping eight official product ids to reviewed 40-character SHAs"
+        description: "JSON object mapping ten official product ids to reviewed 40-character SHAs"
         required: true
         type: string
 permissions:
@@ -27,6 +27,9 @@ jobs:
         with:
           path: harness-core
           persist-credentials: false
+      - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3 # v6
+        with:
+          version: 11.27.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
@@ -41,8 +44,8 @@ jobs:
         run: |
           if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:REVISIONS = Get-Content harness-core/v2/revisions.json -Raw }
           $pins = ConvertFrom-Json -AsHashtable $env:REVISIONS
-          $ids = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token'
-          if ($pins.Count -ne $ids.Count) { throw 'Expected eight pinned revisions' }
+          $ids = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token','harness-local','dev-quotes'
+          if ($pins.Count -ne $ids.Count) { throw 'Expected ten pinned revisions' }
           git config --global core.longpaths true
           foreach ($id in $ids) {
             $rev = $pins[$id]
@@ -60,7 +63,23 @@ jobs:
           rustup target add wasm32-unknown-unknown
           if ($LASTEXITCODE) { throw 'Missing WASM target' }
           ./harness-core/v2/build.ps1 -Bootstrap -RustBin (Split-Path (rustup which cargo))
+          if ($LASTEXITCODE) { throw 'Candidate build failed' }
           node harness-core/v2/audit.cjs target/v2-local/rust/x86_64-pc-windows-msvc/release/bundle/nsis
+      - name: Exercise generated clients and packaged interfaces
+        if: hashFiles('harness-desk/v2-ui/pnpm-lock.yaml') != ''
+        run: |
+          $env:HD_TEST_CHROMIUM = Join-Path ${env:ProgramFiles(x86)} 'Microsoft/Edge/Application/msedge.exe'
+          $env:HD_TEST_BRIDGE = (Resolve-Path harness-core/dist/bridge.js).Path
+          $env:PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH = $env:HD_TEST_CHROMIUM
+          $env:HD_VERIFY_UI = '1'
+          $env:HD_VERIFY_ALL = '1'
+          $env:HMCK_CANDIDATE = (Resolve-Path candidate).Path
+          node --test harness-core/v2/verify.test.cjs
+          if ($LASTEXITCODE) { throw 'Native response or packaged UI regression' }
+          node --test harness-core/v2/desktop.test.mts
+          if ($LASTEXITCODE) { throw 'Desktop regression' }
+          Set-Location harness-desk/v2-ui
+          node --test --test-concurrency=1 tests/*.test.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-v2-candidate

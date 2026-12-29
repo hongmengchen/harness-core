@@ -9,7 +9,7 @@
 // done BEFORE anything is uploaded, so a bad artifact never reaches users:
 //   * the run succeeded and belongs to harness-core
 //   * plugin zip hash == <id>.json hash; version is not released yet
-//   * updater signature key id == public key in tauri.conf.json (harness-desk / harness-sessions)
+//   * updater signature key id == public key in tauri.conf.json (all four Tauri applications)
 //   * latest.json signature/version/url agree with the installer that is uploaded
 // Release naming matches the existing releases:
 //   plugin:      <repo>  tag desktop-v<ver>   "<Name> Plugin desktop-v<ver>"   (zip + json)
@@ -20,10 +20,13 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const { execFileSync } = require('node:child_process')
 const { keyIdOf } = require('./key-preflight.cjs')
+const { verifyUpdate } = require('./verify-updater.mts')
 
 const ORG = 'hongmengchen'
 const CORE = `${ORG}/harness-core`
 const APPS = {
+  'git-branch-manager': { product: 'Git Branch Manager 2', installer: 'Git Branch Manager 2', manifest: 'git-branch-manager-latest.json' },
+  'skill-stats': { product: 'Skill Stats 2', installer: 'Skill Stats 2', manifest: 'skill-stats-latest.json' },
   'harness-desk': { product: 'Harness Desk 2', installer: 'Harness Desk 2', manifest: 'harness-desk-latest.json' },
   'harness-sessions': { product: 'Harness Sessions 2', installer: 'Harness Sessions 2', manifest: 'harness-sessions-latest.json' }
 }
@@ -80,20 +83,21 @@ function verifyInstaller(o, app, version, nsis, commit, plan) {
   const manifestFile = path.join(nsis, cfg.manifest)
   for (const f of [exe, sig, manifestFile]) if (!fs.existsSync(f)) fail(`${app}: expected build output is missing: ${path.basename(f)}`)
   if (fs.readFileSync(exe).subarray(0, 2).toString() !== 'MZ') fail(`${app}: installer is not a Windows executable`)
-  let confText
-  try { confText = sh('git', ['-C', path.join(o.root, app), 'show', `${commit}:src-tauri/tauri.conf.json`]) }
-  catch { confText = fs.readFileSync(path.join(o.root, app, 'src-tauri', 'tauri.conf.json'), 'utf8') }
-  const pubId = keyIdOf(JSON.parse(confText.replace(/^\uFEFF/, '')).plugins.updater.pubkey)
+  const confText = sh('git', ['-C', path.join(o.root, app), 'show', `${commit}:src-tauri/tauri.conf.json`])
+  const conf = JSON.parse(confText.replace(/^\uFEFF/, ''))
+  if (conf.version !== version || conf.productName !== cfg.installer) fail(app + ': installer configuration mismatch')
+  const pubId = keyIdOf(conf.plugins.updater.pubkey)
   const sigText = fs.readFileSync(sig, 'utf8').trim()
   const sigId = keyIdOf(sigText)
   if (pubId !== sigId) fail(`${app}: installer is signed with key ${sigId} but the app trusts ${pubId}. Do NOT publish; fix the repository secret and rebuild.`)
   const manifest = readJson(manifestFile)
-  const platform = Object.values(manifest.platforms || {})[0]
+  const platform = manifest.platforms?.['windows-x86_64']
   if (manifest.version !== version) fail(`${app}: latest.json version ${manifest.version} != ${version}`)
   if (!platform || platform.signature.trim() !== sigText) fail(`${app}: latest.json signature does not match the .sig file`)
   const url = `https://github.com/${ORG}/${app}/releases/download/v${version}/${dotted(path.basename(exe))}`
   if (platform.url !== url) fail(`${app}: latest.json url ${platform.url} != ${url}`)
-  plan.checks.push(`${app} ${version}: signature key id ${sigId} matches tauri.conf.json`)
+  verifyUpdate(fs.readFileSync(exe), conf.plugins.updater.pubkey, sigText, manifest.version)
+  plan.checks.push(`${app} ${version}: installer and signed version verified with key ${sigId}`)
   return { exe, sig, manifestFile }
 }
 

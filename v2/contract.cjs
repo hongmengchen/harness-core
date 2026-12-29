@@ -31,7 +31,7 @@ function frontendCalls(repo) {
     ...walk(path.join(repo, 'v2', 'ui'), ['.js', '.jsx', '.ts', '.tsx', '.mjs', '.html'])
   ]
   const calls = new Map()
-  const re = new RegExp(`desk\\.invoke\\(\\s*['"\`](${NAME})['"\`]`, 'g')
+  const re = new RegExp(`(?:desk\\.)?\\binvoke\\(\\s*['"\`](${NAME})['"\`]`, 'g')
   for (const file of files) {
     for (const m of read(file).matchAll(re)) {
       if (!calls.has(m[1])) calls.set(m[1], path.relative(repo, file))
@@ -47,6 +47,8 @@ function backendMethods(repo) {
   const armRe = new RegExp(`^\\s*((?:"${NAME}"\\s*\\|\\s*)*"${NAME}")\\s*(?:if\\s[^=]*)?=>(.*)$`)
   const stubBody = /^\s*Ok\(\s*(?:json!\(\s*(?:true|false|null|\[\]|\{[^{}]*\})\s*\)|Value::Null)\s*\)\s*,?\s*(?:\/\/.*)?$/
   const rustFiles = walk(path.join(repo, 'native', 'src'), ['.rs'])
+  const localService = path.join(repo, 'src', 'hd_service.rs')
+  if (fs.existsSync(localService)) rustFiles.push(localService)
   for (const file of rustFiles) {
     const lines = read(file).split(/\r?\n/)
     lines.forEach((line, i) => {
@@ -59,12 +61,18 @@ function backendMethods(repo) {
       }
     })
   }
-  const goFiles = walk(repo, ['.go']).filter(f => /hd_service\.go$/.test(f))
+  const goFiles = walk(repo, ['.go']).filter(f => /(?:hd_service|worker)\.go$/.test(f))
   for (const file of goFiles) {
     for (const m of read(file).matchAll(/^\s*case\s+((?:"[^"]+"\s*,\s*)*"[^"]+")\s*:/gm)) {
       for (const n of m[1].matchAll(/"([^"]+)"/g)) methods.add(n[1])
     }
   }
+  for (const file of goFiles) {
+    for (const m of read(file).matchAll(/\b\w+\.Method\s*==\s*"([\w.-]+)"/g)) methods.add(m[1])
+  }
+  // CopyText is handled by the native host before the worker sees the request.
+  const manifest = path.join(repo, 'v2', 'plugin.json')
+  if (fs.existsSync(manifest) && JSON.parse(read(manifest)).permissions?.includes('copy')) methods.add('CopyText')
   return { methods, stubs, hasBackend: rustFiles.length + goFiles.length > 0 }
 }
 

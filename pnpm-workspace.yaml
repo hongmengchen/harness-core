@@ -1,0 +1,19 @@
+allowBuilds:
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@orval/angular@8.57.0'
+  - '@orval/axios@8.57.0'
+  - '@orval/core@8.57.0'
+  - '@orval/effect@8.57.0'
+  - '@orval/fetch@8.57.0'
+  - '@orval/hono@8.57.0'
+  - '@orval/mcp@8.57.0'
+  - '@orval/mock@8.57.0'
+  - '@orval/pinia-colada@8.57.0'
+  - '@orval/query@8.57.0'
+  - '@orval/solid-start@8.57.0'
+  - '@orval/swr@8.57.0'
+  - '@orval/valibot@8.57.0'
+  - '@orval/zod@8.57.0'
+  - '@tanstack/query-core@5.109.0'
+  - orval@8.57.0

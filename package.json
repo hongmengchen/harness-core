@@ -12,8 +12,16 @@
     "build.cjs"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test tests/*.test.cjs"
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json && node v2/compile.mts",
+    "test": "pnpm run build && node --test tests/*.test.cjs",
+    "gen:api": "node contracts/generate.mts",
+    "check:api": "node contracts/generate.mts --check",
+    "sync:ui": "node ui/sync.mts",
+    "check:ui": "node ui/sync.mts --check",
+    "typecheck": "tsc -p tsconfig.ui.json",
+    "typecheck:plugins": "tsc -p tsconfig.plugins.json",
+    "check:stack": "node contracts/generate.mts --all --check && node ui/sync.mts --all --check && tsc -p tsconfig.plugins.json && node --test v2/client.test.mts",
+    "test:desktop": "node --test v2/desktop.test.mts"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1",
@@ -21,6 +29,14 @@
     "adm-zip": "0.6.1",
     "cordis": "4.0.0-rc.15",
     "semver": "7.8.6",
-    "typescript": "5.9.3"
-  }
+    "typescript": "5.9.3",
+    "orval": "8.57.0",
+    "esbuild": "0.28.2",
+    "@tanstack/query-core": "5.109.0",
+    "@tanstack/virtual-core": "3.22.2",
+    "playwright-core": "^1.58.0",
+    "ajv": "^8.17.1",
+    "vite": "^7.3.0"
+  },
+  "packageManager": "pnpm@11.27.0"
 }

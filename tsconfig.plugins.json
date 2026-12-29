@@ -1,0 +1,37 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node"
+    ],
+    "baseUrl": ".",
+    "paths": {
+      "@hd/*": [
+        "./ui/*"
+      ],
+      "@tanstack/virtual-core": [
+        "./node_modules/@tanstack/virtual-core"
+      ]
+    }
+  },
+  "include": [
+    "ui/plugin.d.ts",
+    "../harness-local/v2/ui/**/*.ts",
+    "../dev-quotes/v2/ui/**/*.ts",
+    "../argo-token/v2/ui/**/*.ts",
+    "../npm-token/v2/ui/**/*.ts",
+    "../kube-token/v2/ui/**/*.ts",
+    "../harness-desk/v2/linked-service.cts"
+  ]
+}

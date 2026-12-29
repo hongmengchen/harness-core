@@ -16,7 +16,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { execFileSync } = require('node:child_process')
 
-const TEXT = /\.(rs|go|js|jsx|ts|tsx|cjs|mjs|json|md|yml|yaml|toml|html|css|ps1|nsi|txt|svg)$/i
+const TEXT = /\.(rs|go|js|jsx|ts|tsx|cts|mts|cjs|mjs|json|md|yml|yaml|toml|html|css|ps1|nsi|txt|svg)$/i
 const SKIP = /(^|\/)(node_modules|generated|dist|release|target)\/|(^|\/)(package-lock\.json|Cargo\.lock|go\.sum)$|\.min\.|(^|\/)plugins\/(v2\/|index|beta)|\.privacy-allow$|(^|\/)[^/]*LICENSE[^/]*$/i
 
 const ALLOWED_HOST = [
@@ -72,7 +72,12 @@ function scanText(text, name, ctx) {
       if (ALLOWED_HOST.some(r => r.test(host)) || ctx.allow.includes(host)) continue
       hit('host', m[0])
     }
-    for (const re of ctx.deny) if (re.test(line)) hit('denylist', '(matches private deny-list)')
+    // Match only a reviewed, complete integrity entry in the repository's
+    // allow file. Other digests and all credential rules remain in scope.
+    const reviewedDigest = /(^|\/)pnpm-lock\.yaml$/.test(name)
+      && /^    resolution: \{integrity: sha512-[A-Za-z0-9+/]{86}==\}$/.test(line)
+      && ctx.allowText.includes(line.trim())
+    if (!reviewedDigest) for (const re of ctx.deny) if (re.test(line)) hit('denylist', '(matches private deny-list)')
   })
   return findings
 }
