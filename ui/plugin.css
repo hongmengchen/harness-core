@@ -1,0 +1,14 @@
+:root[data-theme="dark"]{color-scheme:dark}
+:root[data-theme="light"]{color-scheme:light}
+/* Lightweight plugin aliases use the same semantic palette as the React shell. */
+:root[data-hd-ui]{
+ min-height:100%;
+ --radius:10px;
+ --bg:var(--panel);--surface:var(--base);--surface-2:var(--raised);--text:var(--ink);--border:var(--line);
+ --accent-hover:color-mix(in srgb,var(--accent) 88%,var(--ink));--err:var(--warn);
+ --err-bg:color-mix(in srgb,var(--warn) 12%,transparent);--ok-bg:color-mix(in srgb,var(--ok) 12%,transparent)
+}
+:root[data-hd-ui] > body { min-height:100vh }
+:root[data-hd-ui] :is(button,input,select,textarea):focus-visible{
+ outline:2px solid var(--accent);outline-offset:2px
+}

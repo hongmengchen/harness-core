@@ -6,6 +6,8 @@
 // signing key.
 const fs = require('node:fs')
 const path = require('node:path')
+const { verifyUpdate } = require('./verify-updater.mts')
+const summaries = require('./release-notes.json')
 
 const [id, version, artifactDir, notesFile] = process.argv.slice(2)
 if (!id || !version || !artifactDir) {
@@ -21,12 +23,8 @@ const productPrefix = {
   'harness-sessions': 'Harness Sessions 2',
   'skill-stats': 'Skill Stats 2',
 }[id]
-if (!productPrefix) throw new Error(`unsupported desktop product ${id}`)
-const installer = files.find(name =>
-  name.startsWith(`${productPrefix}_`) &&
-  name.includes(`_${version}_`) &&
-  /setup\.exe$/i.test(name),
-)
+if (typeof productPrefix !== 'string') throw new Error(`unsupported desktop product ${id}`)
+const installer = files.find(name => name === productPrefix + '_' + version + '_x64-setup.exe')
 if (!installer) throw new Error(`signed NSIS installer not found in ${artifactDir}`)
 
 const signatureName = files.find(name =>
@@ -37,9 +35,15 @@ if (!signatureName) throw new Error(`signature for ${installer} not found in ${a
 const signature = fs.readFileSync(path.join(artifactDir, signatureName), 'utf8').trim()
 if (!signature) throw new Error(`signature for ${installer} is empty`)
 
+const conf = JSON.parse(fs.readFileSync(
+  path.resolve(__dirname, '../..', id, 'src-tauri', 'tauri.conf.json'), 'utf8',
+).replace(/^\uFEFF/, ''))
+if (conf.version !== version || conf.productName !== productPrefix) throw new Error('App configuration mismatch')
+verifyUpdate(fs.readFileSync(path.join(artifactDir, installer)), conf.plugins.updater.pubkey, signature, version)
+
 const notes = notesFile && fs.existsSync(notesFile)
   ? fs.readFileSync(notesFile, 'utf8').trim()
-  : `请查看 ${repo} 的 GitHub Release 说明。`
+  : summaries[id]?.version === version ? summaries[id].notes : `请查看 ${repo} 的 GitHub Release 说明。`
 
 const manifest = {
   version,

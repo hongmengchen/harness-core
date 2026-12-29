@@ -236,6 +236,32 @@ function Assert-InstalledApp($Product, [string] $Install) {
         $binary.BaseStream.Position = $binary.ReadUInt32()
         if ($binary.ReadUInt32() -ne 0x4550 -or $binary.ReadUInt16() -ne 0x8664) { throw 'Expected Windows x64 PE.' }
     } finally { $binary.Dispose() }
+    $catalog = Join-Path $Install 'payload/catalog.json'
+    if ($Product.Id -eq 'harness-desk' -and (Test-Path -LiteralPath $catalog)) {
+        # Current installers embed the same six immutable ZIPs as the public catalog.
+        Assert-PlainPath $catalog
+        $entries = @(Get-Content -LiteralPath $catalog -Raw | ConvertFrom-Json)
+        $expected = @('git-branch-manager','harness-sessions','skill-stats','argo-token','kube-token','npm-token')
+        if (($entries.Count -ne $expected.Count) -or (Compare-Object $expected $entries.id)) { throw 'Unexpected offline package set' }
+        foreach ($info in $entries) {
+            $id = $info.id
+            $file = Join-Path $Install "payload/packages/$id-plugin.zip"
+            Assert-PlainPath $file
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $info.sha256) { throw "Bad offline digest for $id" }
+            $archive = [IO.Compression.ZipFile]::OpenRead($file)
+            try {
+                $reader = [IO.StreamReader]::new($archive.GetEntry('plugin.json').Open())
+                try { $plugin = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+                if ($plugin.id -cne $id -or $plugin.protocol -ne 2 -or $plugin.version -cne $info.version -or
+                    $plugin.entries.service.runtime -cne 'native' -or $plugin.entries.service.file -cne "$id.exe" -or
+                    !$archive.GetEntry($plugin.entries.gui) -or !$archive.GetEntry($plugin.entries.service.file)) {
+                    throw "Invalid installed package for $id"
+                }
+            } finally { $archive.Dispose() }
+        }
+        Write-Host 'PASS six offline package manifests, entry points and hashes'
+        return $main
+    }
     $ids = if ($Product.Id -eq 'harness-desk') {
         'git-branch-manager','harness-sessions','skill-stats'
     } else { $Product.Id }
@@ -246,6 +272,12 @@ function Assert-InstalledApp($Product, [string] $Install) {
         if ($plugin.id -cne $id -or $plugin.protocol -ne 2 -or
             ($Product.Id -eq $id -and $plugin.version -cne $Product.Version)) {
             throw "Invalid installed payload for $id."
+        }
+        if ($plugin.entries.service.runtime -eq 'native') {
+            if ($plugin.entries.service.file -cne "$id.exe") { throw "Unexpected native entry for $id" }
+            $service = Join-Path (Split-Path -Parent $manifest) $plugin.entries.service.file
+            Assert-PlainPath $service
+            if (![IO.File]::Exists($service)) { throw "Missing native service for $id" }
         }
     }
     return $main
@@ -356,10 +388,21 @@ function Test-AppProcess($Product, [string] $Main, [string] $Work, [hashtable] $
         }
         Write-Host "[$id] running PID=$($app.Id) WebView2=$($web[0].ProcessId) children=$($children.Count)"
         Assert-RenderedControls $app.Id $id
-        $workers = @(if ($id -eq 'harness-desk') { 'git-branch-manager'; 'harness-sessions' } elseif ($id -ne 'skill-stats') { $id })
-        $nodeCount=@($tree | Where-Object Name -eq 'node.exe').Count
-        if ($nodeCount -ne $workers.Count) { throw "Expected one Node per shared worker, observed $nodeCount" }
-        foreach ($worker in $workers) { Assert-Worker $worker $Work $Product.Version }
+        $payload = Join-Path (Split-Path -Parent $Main) 'payload'
+        $nodeCount = @($tree | Where-Object Name -eq 'node.exe').Count
+        if ($id -eq 'harness-desk' -and (Test-Path -LiteralPath (Join-Path $payload 'catalog.json'))) {
+            # HD starts the optional linked service lazily. No Node workers per native plugin.
+            if ($nodeCount -gt 1) { throw "Unexpected Node workers in HD: $nodeCount" }
+        } elseif ($id -ne 'harness-desk' -and (Test-Path -LiteralPath (Join-Path $payload "plugins/$id/$id.exe"))) {
+            $native = @($tree | Where-Object Name -eq "$id.exe")
+            if ($nodeCount -or $native.Count -ne 1) { throw "Expected one native $id service and no Node worker" }
+            Write-Host "[$id] PASS native background process and WebView"
+        } else {
+            # Prior candidates used named-pipe Node workers.
+            $workers = @(if ($id -eq 'harness-desk') { 'git-branch-manager'; 'harness-sessions' } elseif ($id -ne 'skill-stats') { $id })
+            if ($nodeCount -ne $workers.Count) { throw "Expected one Node per shared worker, observed $nodeCount" }
+            foreach ($worker in $workers) { Assert-Worker $worker $Work $Product.Version }
+        }
         # CloseMainWindow may be unavailable for hidden windows. HD intercepts
         # close to hide in the tray. Never infer process exit from window state.
         $requested = $app.CloseMainWindow()

@@ -31,24 +31,29 @@ function normalizeSecret(value) {
 }
 
 function tauriBin(root) {
-  const dir = path.join(root, 'harness-core', 'node_modules', '.bin')
-  const local = path.join(dir, process.platform === 'win32' ? 'tauri.cmd' : 'tauri')
-  if (fs.existsSync(local)) return local
-  const own = path.join(__dirname, '..', 'node_modules', '.bin', process.platform === 'win32' ? 'tauri.cmd' : 'tauri')
-  if (fs.existsSync(own)) return own
-  throw new Error('Tauri CLI not found - run "npm ci --ignore-scripts" in harness-core first')
+  // Execute the pinned package via Node so pnpm shims, spaces and Unicode
+  // paths don't require a shell or platform-specific quoting.
+  for (const dir of [path.join(root, 'harness-core'), path.join(__dirname, '..')]) {
+    const entry = path.join(dir, 'node_modules', '@tauri-apps', 'cli', 'tauri.js')
+    if (fs.existsSync(entry)) return entry
+  }
+  throw new Error('Tauri CLI not found - run "pnpm install --frozen-lockfile --ignore-scripts" in harness-core first')
 }
 
-function signWith(bin, secret, password) {
+function signWith(bin, secret, password, file, version) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'hmck-key-'))
   try {
     const keyFile = fs.existsSync(secret) ? secret : path.join(work, 'signing.key')
     if (keyFile !== secret) fs.writeFileSync(keyFile, secret)
-    const payload = path.join(work, 'probe.bin')
-    fs.writeFileSync(payload, 'hmck key preflight')
-    const args = ['signer', 'sign', '-f', keyFile, payload]
-    const r = spawnSync(bin, args, { encoding: 'utf8', shell: process.platform === 'win32', env: { ...process.env, CI: 'true', TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password } })
-    if (r.status !== 0) throw new Error(`tauri signer failed (wrong password or malformed key?): ${(r.stderr || r.stdout || '').trim().split('\n').pop()}`)
+    const payload = file || path.join(work, 'probe.bin')
+    if (!file) fs.writeFileSync(payload, 'hmck key preflight')
+    const args = ['signer', 'sign', '-f', keyFile, ...(version ? ['--app-version', version] : []), payload]
+    const env = { CI: 'true', TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password }
+    for (const name of ['SystemRoot', 'Path', 'PATH', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE']) {
+      if (process.env[name]) env[name] = process.env[name]
+    }
+    const r = spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', windowsHide: true, env })
+    if (r.status !== 0) throw new Error('tauri signer failed (wrong password or malformed key?)')
     return fs.readFileSync(payload + '.sig', 'utf8')
   } finally {
     fs.rmSync(work, { recursive: true, force: true })
@@ -72,7 +77,7 @@ function check(root, app, env = process.env) {
   return expected
 }
 
-module.exports = { check, keyIdOf, normalizeSecret }
+module.exports = { check, keyIdOf, normalizeSecret, signWith, tauriBin }
 
 if (require.main === module) {
   const args = process.argv.slice(2)

@@ -54,10 +54,24 @@ function build(id,dir){
  fs.mkdirSync(pkg)
  const copy=(src,name=src)=>cp(src,path.join(pkg,name))
  if(tokens.includes(id)){
-  execFileSync('go',['build','-trimpath','-ldflags','-s -w -X main.version='+m.version,'-o',path.join(pkg,id+'.exe'),'.'],{stdio:'inherit',windowsHide:true,env:{...process.env,GOWORK:'off',GOOS:'windows',GOARCH:'amd64'}})
+  const go=(args)=>execFileSync('go',['build','-trimpath',...args],{stdio:'inherit',windowsHide:true,env:{...process.env,GOWORK:'off',GOOS:'windows',GOARCH:'amd64',CGO_ENABLED:'0'}})
+  const gui=id==='kube-token'&&fs.existsSync('cmd/kube-token-refresh/main_windows.go')
+  if(id==='kube-token'&&!/^2\.0\./.test(m.version))assert(gui,'Kube Token requires an embedded Windows scheduler launcher')
+  if(gui)go(['-ldflags','-s -w -H=windowsgui','-o','cmd/kube-token-refresh/launcher.exe','./cmd/kube-token-refresh'])
+  go([...(gui?['-tags','native_scheduler']:[]),'-ldflags','-s -w -X main.version='+m.version,'-o',path.join(pkg,id+'.exe'),'.'])
+  if(gui){
+   // Verify what will actually ship. A console build of the launcher would
+   // flash a new terminal even if the task XML and the Go source were correct.
+   const launcher=fs.readFileSync('cmd/kube-token-refresh/launcher.exe')
+   const pe=launcher.readUInt32LE(0x3c)
+   assert(launcher.readUInt16LE(0)===0x5a4d&&launcher.readUInt32LE(pe)===0x4550&&
+     launcher.readUInt16LE(pe+4)===0x8664&&launcher.readUInt16LE(pe+24+68)===2,
+     'Expected a Windows x64 GUI launcher')
+   assert(fs.readFileSync(path.join(pkg,id+'.exe')).includes(launcher),'Missing embedded GUI launcher')
+  }
   if(fs.existsSync('v2/ui')){
    copy('v2/ui','ui')
-   copy(path.join(core,'v2/credential-ui.js'),'ui/credential-ui.js')
+   // Shared controls are injected for native DOM plugins below.
   }
  }else if(guiOnly.includes(id)){
    assert(m.entries.gui && Object.keys(m.entries).length === 1 && m.permissions.length === 0 && m.methods.length === 0,'GUI-only plugin must not request permissions, methods, or other entries')
@@ -71,7 +85,7 @@ function build(id,dir){
   const native=path.join('native','dist',id+'.exe')
   assert(fs.existsSync(native),'Rust native binary missing. Run v2/build.ps1 -Stage Plugins first.')
   copy(native,id+'.exe')
-  copy(id==='skill-stats'?'web':path.join('bundled',id,'dist'),'ui')
+  copy(id==='skill-stats'?'web':fs.existsSync('pnpm-lock.yaml')?'dist':path.join('bundled',id,'dist'),'ui')
  }else{
   const src=path.join('bundled',id)
   for(const f of fs.readdirSync(src)){
@@ -81,14 +95,22 @@ function build(id,dir){
   copy(path.join(core,'v2/server.cjs'),'v2/server.cjs')
   for(const module of ['worker','service'])copy(path.join(core,'dist',module+'.cjs'),'runtime/'+module+'.cjs')
  }
+ if ((tokens.includes(id)||guiOnly.includes(id)||nativePlugins.includes(id)||id==='skill-stats') && fs.existsSync('v2/ui/app.ts')) {
+   execFileSync(process.execPath,[path.join(core,'v2/compile.mts'),id,path.resolve(pkg,'ui')],{stdio:'inherit',windowsHide:true})
+ }
  copy('v2/plugin.json','plugin.json')
  if(fs.existsSync('LICENSE'))copy('LICENSE')
  if(m.entries.gui){
-   copy(path.join(core,'v2/bridge.js'),'ui/bridge-v2.js')
+   copy(path.join(core,'dist/bridge.js'),'ui/bridge-v2.js')
    const file=path.join(pkg,m.entries.gui)
    let html=fs.readFileSync(file,'utf8').replace(/<head>/i,'<head><meta name="hd-split" content="'+Number(m.contributes?.split||0)+'"><script src="./bridge-v2.js"></script>')
-   if(tokens.includes(id))html=html.replace('<script src="./bridge-v2.js"></script>','<script src="./bridge-v2.js"></script><script src="./credential-ui.js"></script>')
+   if(tokens.includes(id) || id==='harness-local')copy(path.join(core,'dist/credential-ui.js'),'ui/credential-ui.js')
+   if(tokens.includes(id) || id==='harness-local')html=html.replace('<script src="./bridge-v2.js"></script>','<script src="./bridge-v2.js"></script><script src="./credential-ui.js"></script>')
    if(!guiOnly.includes(id))html=html.replace("default-src 'self';","default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost;")
+   if(id==='skill-stats' && fs.existsSync('v2/ui/app.ts')) html=html.replace(/<html\b/i,'<html data-hd-ui')
+   if(fs.existsSync(path.join(pkg,'ui/hd-theme.css'))) {
+     html=html.replace(/<html\b/i,'<html data-hd-ui').replace(/<\/head>/i,'<link rel="stylesheet" href="./hd-theme.css"></head>')
+   }
    assert(html.includes('bridge-v2.js'),'missing document head')
    fs.writeFileSync(file,html)
  }
@@ -111,7 +133,10 @@ function build(id,dir){
 function bundle(dir){
  const res=stage('harness-desk')
  cp('runtime/linked.cjs',path.join(res,'linked.cjs'))
- cp('v2/linked-service.cjs',path.join(res,'linked-service.cjs'))
+ const service=path.join(res,'linked-service.cjs')
+ if(fs.existsSync('v2/linked-service.cts')){
+  require('esbuild').buildSync({entryPoints:['v2/linked-service.cts'],outfile:service,platform:'node',target:'node24',format:'cjs',charset:'utf8'})
+ }else cp('v2/linked-service.cjs',service)
  const index=[]
  for(const id of [...desktop,...tokens]){
   const item=JSON.parse(fs.readFileSync(path.join(dir,id+'.json')))

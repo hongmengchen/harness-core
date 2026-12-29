@@ -21,6 +21,8 @@ const desktop = {
   'harness-sessions': ['history', 'dialogs', 'git', 'copy', 'external'],
   'skill-stats': ['history', 'filesystem', 'copy']
 }
+const optional = { 'harness-local': ['filesystem','external','copy'], 'dev-quotes': [] }
+const verifyAll = process.env.HD_VERIFY_ALL === '1'
 const tokens = ['argo-token', 'kube-token', 'npm-token']
 const sha256 = data => createHash('sha256').update(data).digest('hex')
 const native = file => ({ runtime: 'native', file })
@@ -63,17 +65,25 @@ function extract(id, root) {
   assert.equal(m.name, info.name)
   assert.equal(m.version, info.version)
   assert.deepEqual(m.permissions, info.permissions)
-  assert.deepEqual([...m.permissions].sort(), [...(desktop[id] || [])].sort())
+  assert.deepEqual([...m.permissions].sort(), [...(desktop[id] || optional[id] || [])].sort())
   assert.deepEqual(m.platforms, [info.platform])
   assert.equal(m.engines.harnessDesk, '^2.0.0')
   assert.ok(m.contributes.label)
   assert.ok(m.methods.every(method => method && !method.startsWith('$')))
-  assert.ok(fs.statSync(path.join(root, 'LICENSE')).isFile())
+  // Dev Quotes is GUI-only and its source tree has no license file.
+  if (id !== 'dev-quotes') assert.ok(fs.statSync(path.join(root, 'LICENSE')).isFile())
   for (const entry of Object.values(m.entries)) {
     const file = path.join(root, typeof entry === 'string' ? entry : entry.file)
     assert.ok(fs.lstatSync(file).isFile() && fs.statSync(file).size > 0)
   }
-  if (tokens.includes(id)) {
+  if (id in optional) {
+    assert.equal(m.entries.gui, 'ui/index.html')
+    if (id === 'dev-quotes') {
+      assert.deepEqual(m.methods, [])
+      assert.deepEqual(Object.keys(m.entries), ['gui'])
+    } else assert.deepEqual(m.entries.service, { ...native(id+'.exe'), args:['hd-service'] })
+    assert.match(fs.readFileSync(path.join(root, m.entries.gui), 'utf8'), /src="\.\/bridge-v2\.js"/)
+  } else if (tokens.includes(id)) {
     if (m.entries.gui) {
       assert.deepEqual(m.entries, {
         gui: 'ui/index.html',
@@ -94,12 +104,11 @@ function extract(id, root) {
     }
     assert.equal(m.contributes.background, true)
   } else {
-    const nativeRust = id === 'git-branch-manager' || id === 'harness-sessions'
     assert.deepEqual(m.entries, {
       gui: 'ui/index.html',
-      cli: nativeRust ? native(id + '.exe') : node('cli.cjs'),
-      tui: nativeRust ? native(id + '.exe') : { ...node('cli.cjs'), args: ['tui'] },
-      service: nativeRust ? native(id + '.exe') : native('stats-worker.exe')
+      cli: native(id + '.exe'),
+      tui: id === 'skill-stats' ? { ...native(id + '.exe'), args: ['tui'] } : native(id + '.exe'),
+      service: native(id + '.exe')
     })
     assert.match(fs.readFileSync(path.join(root, m.entries.gui), 'utf8'), /src="\.\/bridge-v2\.js"/)
     assert.ok(fs.statSync(path.join(root, 'ui', 'bridge-v2.js')).size > 0)
@@ -117,11 +126,11 @@ async function within(promise, ms, operation) {
 }
 
 // One outstanding request per peer. Ignore broadcasts, never handle desktop actions.
-function connect({ root, env }, m) {
+function connect({ root, env, verified }, m) {
   const entry = m.entries.service
   const file = path.join(root, entry.file)
   const isNode = entry.runtime === 'node'
-  const child = spawn(isNode ? process.execPath : file, isNode ? [file] : [], {
+  const child = spawn(isNode ? process.execPath : file, isNode ? [file] : entry.args || [], {
     cwd: root, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe']
   })
   child.stderr.resume()
@@ -130,6 +139,8 @@ function connect({ root, env }, m) {
   // Observe startup errors immediately, even if stdout closes before the first request.
   exit.catch(() => {})
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[Symbol.asyncIterator]()
+  const contractFile = path.join(__dirname, '../..', m.id, 'v2/api/openapi.json')
+  const validateCall = fs.existsSync(contractFile) ? require('../contracts/validate.mts').validator(readJSON(contractFile)) : undefined
   let sequence = 0
   async function exchange(method, args, protocol) {
     const id = String(++sequence)
@@ -154,6 +165,10 @@ function connect({ root, env }, m) {
       const reply = await request(method, args)
       assert.ok(!reply.error, m.id + ' rejected ' + method)
       assert.ok(Object.hasOwn(reply, 'value'), m.id + ' missing response value')
+      if (validateCall && !method.startsWith('$')) {
+        validateCall(m.id, method, args, reply.value)
+        verified.add(method)
+      }
       return reply.value
     },
     stop() {
@@ -245,15 +260,73 @@ async function checkNativeService(box, m, first) {
   if (m.id === 'git-branch-manager') {
     const initial = await first.call('initial', 'terminal')
     assert.deepEqual(initial.config.repos, JSON.parse(snapshot).repos)
-    const inspected = await first.call('inspect', JSON.parse(snapshot).repos[0].path)
-    assert.equal(path.basename(inspected.root), 'fixture')
-    assert.ok(inspected.branches.includes('fixture'))
+    if (fs.existsSync(path.join(__dirname,'../../git-branch-manager/v2/api/openapi.json'))) {
+      const inspected = await first.call('inspect', JSON.parse(snapshot).repos[0].path)
+      await first.call('repo-logos')
+      await first.call('branches', inspected.root, 'fixture', false)
+      assert.deepEqual(await first.call('changes', inspected.root), [])
+      const preview = await first.call('cleanup-review', [inspected.root])
+      assert.equal(preview[0].status, 'known')
+      assert.deepEqual(await first.call('cleanup-scan-v2', [inspected.root], {}), preview)
+      const branches = await first.call('terminal-query', inspected.root, 'branches')
+      assert.ok(branches.branches.some(row => row.name === 'fixture'))
+      const trees = await first.call('terminal-query', inspected.root, 'worktrees')
+      assert.equal(trees.length, 1)
+      assert.equal(path.basename(inspected.root), 'fixture')
+      assert.ok(inspected.branches.includes('fixture'))
+    }
     assert.deepEqual(await first.call('terminal-query', JSON.parse(snapshot).repos[0].path, 'changes'), [])
   } else {
+    await first.call('harness-overview')
     const listed = await first.call('harness-list', 'active')
     const codex = listed.providers.find(provider => provider.id === 'codex')
     assert.equal(codex.status, 'ready')
     assert.equal(codex.sessions[0].id, 'fixture-a')
+    if (fs.existsSync(path.join(__dirname,'../../harness-sessions/v2/api/openapi.json'))) {
+      const recent = await first.call('harness-recent')
+      assert.equal(recent.sessions[0].id, 'fixture-a')
+      assert.ok(recent.sessions.every(s => !s.archived))
+      assert.equal(await first.call('mode'), false)
+      assert.equal(await first.call('list-view'), 'recent')
+      assert.equal(await first.call('note-auto-sort'), false)
+      assert.deepEqual(await first.call('note-pin'), JSON.parse(snapshot).notePin)
+      assert.equal(await first.call('session-content-default'), false)
+      assert.deepEqual(await first.call('session.signals', Date.now()), [])
+      const archived = await first.call('harness-list','archived')
+      const rows = archived.providers.flatMap(p=>p.sessions)
+      assert.deepEqual(rows.map(s=>[s.id,s.archived]),[['fixture-archived',true]])
+      const more = await first.call('harness-more','codex',null,'sample page')
+      assert.equal(more.sessions.length,40)
+      assert.equal(more.cursor,40)
+      const end = await first.call('harness-more','codex',more.cursor,'sample page')
+      assert.equal(end.sessions.length,1)
+      assert.equal(end.cursor,null)
+      assert.equal(new Set([...more.sessions,...end.sessions].map(s=>s.id)).size,41)
+    }
+    const inspect = await first.call('harness-inspect', 'codex', 'fixture-a')
+    assert.ok(inspect.messages.length)
+    if (fs.existsSync(path.join(__dirname,'../../harness-sessions/v2/api/openapi.json'))) {
+      assert.ok(inspect.revision)
+      assert.deepEqual(await first.call('hidden-sessions'), [])
+      const status = await first.call('harness-inspect', 'codex', 'fixture-a', false)
+      assert.deepEqual(status.messages, [])
+      assert.equal(status.revision, inspect.revision)
+      const session = {provider:'codex', id:'00000000-0000-4000-8000-000000000001'}
+      const note = await first.call('notebook', 'get', session, {})
+      assert.equal(note.body, '')
+      assert.equal(typeof note.revision, 'string')
+      assert.equal(await first.call('session.reminder', session.provider, session.id), null)
+      assert.equal(await first.call('session.announced', session.provider, session.id, note.revision), null)
+      assert.deepEqual(await first.call('note-history', 'list', session, {}), [])
+      const autoHide = await first.call('auto-hide')
+      assert.equal(typeof autoHide.subSessions, 'boolean')
+      assert.equal(typeof autoHide.empty, 'boolean')
+      assert.equal(typeof await first.call('log-level'), 'string')
+      const diagnostics = await first.call('diagnostics')
+      assert.equal(diagnostics.version, m.version)
+      assert.ok(typeof diagnostics.system.os === 'string')
+      assert.deepEqual(await first.call('session.alerts',Date.now()), [])
+    }
     const read = await first.call('harness-read', 'codex', 'fixture-a', null, false, 'latest')
     assert.equal(read.messages.at(-1).role, 'assistant')
     assert.ok(read.messages.at(-1).blocks[0].text.includes('native'))
@@ -262,11 +335,17 @@ async function checkNativeService(box, m, first) {
   assert.equal((await first.request('$hello', [], 1)).error !== undefined, true)
 }
 
-for (const id of [...Object.keys(desktop), ...tokens]) {
+for (const id of [...Object.keys(desktop), ...tokens, ...(verifyAll ? Object.keys(optional) : [])]) {
   test('official candidate / ' + id, { timeout: 75000 }, async t => {
     assert.equal(process.platform + '-' + process.arch, 'win32-x64')
     const box = isolated(t)
+    box.verified = new Set()
+    // Report only public operation names. No worker inputs or results leave the fixture.
+    t.after(() => {
+      if (box.verified.size) t.diagnostic('OpenAPI ' + id + ' ' + [...box.verified].sort().join(' '))
+    })
     const m = extract(id, box.root)
+    if (id === 'dev-quotes') return
     if (tokens.includes(id)) {
       for (const flag of ['--plugin-manifest','--hd-manifest-v2']) {
         const output=spawnSync(path.join(box.root,m.entries.cli.file),[flag],{env:box.env,cwd:box.root,windowsHide:true,encoding:'utf8',timeout:5000})
@@ -292,13 +371,38 @@ for (const id of [...Object.keys(desktop), ...tokens]) {
       assert.equal(msg.status, 'unknown')
       assert.equal(msg.message, '暂时无法确认凭据状态')
       assert.deepEqual(fs.readdirSync(box.home, { recursive: true }), before)
+      if (m.entries.service) {
+        // Only empty, disposable profiles. Never verify a live connection.
+        if (id === 'npm-token') fs.writeFileSync(box.env.NPM_CONFIG_USERCONFIG, '')
+        const peer = connect(box,m)
+        try {
+          await peer.call(({ 'argo-token':'status', 'npm-token':'check', 'kube-token':'list' })[id])
+        } finally { await peer.stop() }
+      }
       return
     }
     if (m.id === 'git-branch-manager' || m.id === 'harness-sessions') {
+      const version = spawnSync(path.join(box.root, m.entries.cli.file), ['--version'], {
+        cwd:box.root, env:box.env, windowsHide:true, timeout:10000, encoding:'utf8'
+      })
+      assert.equal(version.status, 0)
+      assert.equal(version.stdout.trim(), m.version, 'Native CLI and plugin versions must match')
       const dir = mkdir(path.join(box.env.HMCK_V2_ROOT, id))
       if (id === 'harness-sessions') {
         const file = path.join(box.env.CODEX_HOME, 'sessions', '2026', '01', '03', 'rollout-test.jsonl')
         mkdir(path.dirname(file))
+        if (fs.existsSync(path.join(__dirname,'../../harness-sessions/v2/api/openapi.json'))) {
+          for(let i=-1;i<41;i++) {
+            const id = i<0 ? 'fixture-archived' : 'sample-'+i
+            const folder = mkdir(path.join(box.env.CODEX_HOME,i<0?'archived_sessions':'sessions','2025','01','01'))
+            const target = path.join(folder,'rollout-'+id+'.jsonl')
+            fs.writeFileSync(target,[
+              { type:'session_meta',payload:{id,cwd:box.home,title:'sample page '+i} },
+              { type:'response_item',payload:{type:'message',role:'user',content:[{type:'input_text',text:'sample page '+i}]} }
+            ].map(row=>JSON.stringify(row)).join('\n')+'\n')
+            fs.utimesSync(target, new Date(0), new Date(1000000+i*1000))
+          }
+        }
         fs.writeFileSync(file, [
           { type: 'session_meta', payload: { id: 'fixture-a', cwd: box.home } },
           { type: 'response_item', payload: { type: 'userMessage', content: [{ text: 'native test' }] } },
@@ -307,7 +411,8 @@ for (const id of [...Object.keys(desktop), ...tokens]) {
       }
       const settings = id === 'git-branch-manager'
         ? { repos: [{ path: mkdir(path.join(box.home, 'fixture')), branch: 'fixture', minutes: 15, enabled: false, cleanupEnabled: false, logoPath: null }] }
-        : { finalOnly: false, listView: 'recent' }
+        : { finalOnly: false, listView: 'recent', noteAutoSort: false, showSessionContent: false,
+            notePin: { enabled: true, pendingOnly: true, onePerNote: true } }
       fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(settings))
       if (id === 'git-branch-manager') {
         const fixtureRepo = path.join(box.home, 'fixture')
@@ -321,9 +426,22 @@ for (const id of [...Object.keys(desktop), ...tokens]) {
     try {
       assert.deepEqual(await first.call('$hello'), { protocol: 2, id })
       assert.ok((await first.request('fixture.unlisted')).error, 'unlisted method accepted')
-      if (id === 'skill-stats') {
+      if (id === 'harness-local') {
+        const result = await first.call('list')
+        assert.deepEqual(result.envs,[])
+        if (fs.existsSync(path.join(__dirname, '../../harness-local/v2/api/openapi.json'))) {
+          const info = await first.call('mcpInfo')
+          assert.equal(typeof info.configJson, 'string')
+          assert.ok(Array.isArray(info.args))
+        }
+      } else if (id === 'skill-stats') {
         const settings = await first.call('LoadSettings', '', '')
         assert.equal(typeof settings.Codex, 'string')
+        if (fs.existsSync(path.join(__dirname, '../../skill-stats/v2/api/openapi.json'))) {
+          assert.equal(await first.call('SaveSettings', settings), null)
+          assert.deepEqual(await first.call('LoadSettings', '', ''), settings)
+          await first.call('OwnedBinding')
+        }
         const filter = { Project: path.join(box.home, 'empty'), Agent: 'Codex' }
         const stats = await first.call('GetStats', filter)
         assert.deepEqual(stats.Ranks, [])
@@ -342,7 +460,7 @@ for (const id of [...Object.keys(desktop), ...tokens]) {
         const history=await first.call('GetHistory',query,'review')
         assert.equal(history.length,1,'one turn must produce exactly one event')
         function cli(...cmd) {
-          const r=spawnSync(process.execPath,[path.join(box.root,m.entries.cli.file),...cmd,'--project',project,'--agent','codex','--json'],{cwd:box.root,env:box.env,windowsHide:true,timeout:20000,encoding:'utf8'})
+          const r=spawnSync(path.join(box.root,m.entries.cli.file),[...cmd,'--project',project,'--agent','codex','--json'],{cwd:box.root,env:box.env,windowsHide:true,timeout:20000,encoding:'utf8'})
           assert.equal(r.status,0,r.stderr)
           return JSON.parse(r.stdout)
         }

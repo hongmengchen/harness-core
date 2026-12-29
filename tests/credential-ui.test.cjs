@@ -18,7 +18,7 @@ function load() {
     },
     createTextNode(text) { return { text } },
   }
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../v2/credential-ui.js'), 'utf8'), { window, document })
+  vm.runInNewContext(require('esbuild').transformSync(fs.readFileSync(path.join(__dirname, '../v2/credential-ui.ts'), 'utf8'), { loader: 'ts' }).code, { window, document })
   return window.credentialUI
 }
 
