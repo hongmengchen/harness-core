@@ -369,6 +369,36 @@ mod tests {
     }
 
     #[test]
+    fn harness_gc_requires_desk_2_3_1_and_installs_as_optional_plugin() {
+        let (_dir, mut store) = fixture();
+        let id = "harness-gc";
+        let (mut row, _) = package("0.1.0", "argo-token.exe");
+        row["id"] = json!(id);
+        row["minDeskVersion"] = json!("2.3.1");
+        store.version = semver::Version::new(2, 3, 0);
+        assert!(installable(&store, &row).is_err());
+        store.version = semver::Version::new(2, 3, 1);
+        installable(&store, &row).unwrap();
+        assert!(!BUILTINS.contains(&id));
+        let Some(dir) = std::env::var_os("HMCK_CANDIDATE") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        if !dir.join("harness-gc.json").is_file() {
+            return;
+        }
+        let meta = fs::read(dir.join("harness-gc.json")).unwrap();
+        let row = serde_json::from_slice(&meta).unwrap();
+        let bytes = fs::read(dir.join("harness-gc-plugin.zip")).unwrap();
+        let hash = stage(&store, &row, bytes).unwrap();
+        change(&store, id, "install", Some(hash)).unwrap();
+        let (_, manifest) = store.lookup(id).unwrap();
+        assert_eq!(manifest.entries.gui.as_deref(), Some("ui/index.html"));
+        assert_eq!(manifest.entries.service.unwrap().args, ["hd-service"]);
+        assert_eq!(manifest.entries.cli.unwrap().file, "harness-gc.exe");
+    }
+
+    #[test]
     fn a_new_minimum_does_not_break_the_installed_version() {
         let (_temp, mut store) = fixture();
         let id = "argo-token";

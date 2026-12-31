@@ -8,7 +8,7 @@ pub const DESK: &str = "harness-desk";
 pub const BUILTINS: [&str; 3] = ["git-branch-manager", "harness-sessions", "skill-stats"];
 pub const TOKENS: [&str; 3] = ["argo-token", "kube-token", "npm-token"];
 pub const GUI_ONLY: [&str; 1] = ["dev-quotes"];
-pub const NATIVE_PLUGINS: [&str; 2] = ["harness-local", "harness-connect"];
+pub const NATIVE_PLUGINS: [&str; 3] = ["harness-local", "harness-connect", "harness-gc"];
 pub type R<T> = Result<T, String>;
 pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
