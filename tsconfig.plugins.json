@@ -29,6 +29,7 @@
     "ui/plugin.d.ts",
     "../harness-local/v2/ui/**/*.ts",
     "../harness-connect/v2/ui/**/*.ts",
+    "../harness-gc/v2/ui/**/*.ts",
     "../dev-quotes/v2/ui/**/*.ts",
     "../argo-token/v2/ui/**/*.ts",
     "../npm-token/v2/ui/**/*.ts",

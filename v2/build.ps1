@@ -3,7 +3,7 @@
 param(
     [ValidateSet('All', 'Core', 'Terminal', 'Plugins', 'Desk', 'Installers')]
     [string] $Stage = 'All',
-    [ValidateSet('all', 'harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'harness-terminal', 'argo-token', 'kube-token', 'npm-token', 'dev-quotes', 'harness-local', 'harness-connect')]
+    [ValidateSet('all', 'harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'harness-terminal', 'argo-token', 'kube-token', 'npm-token', 'dev-quotes', 'harness-local', 'harness-connect', 'harness-gc')]
     [string] $Target = 'all',
     [switch] $Bootstrap,
     [switch] $DryRun,
@@ -214,7 +214,7 @@ if (-not $DryRun -and (-not $IsWindows -or [Runtime.InteropServices.RuntimeInfor
     throw 'This build requires Windows x64.'
 }
 $singleTarget = $Target -ne 'all'
-$optionalPlugins = @('dev-quotes', 'harness-local', 'harness-connect')
+$optionalPlugins = @('dev-quotes', 'harness-local', 'harness-connect', 'harness-gc')
 $selectedPlugins = @(if (-not $singleTarget) { $plugins + $optionalPlugins } elseif ($Target -eq 'harness-desk') { $plugins } elseif ($Target -in $plugins -or $Target -in $optionalPlugins) { $Target })
 $selectedApps = @(if (-not $singleTarget) { $apps } elseif ($Target -in $apps) { $Target })
 $requiredRepos = if (-not $singleTarget -or $Target -eq 'harness-desk') {
@@ -294,7 +294,7 @@ if ($selectedPlugins.Count -gt 0 -and $Stage -in 'All','Plugins') {
             Invoke-BuildStep $id 'pnpm.cmd' @('run','typecheck')
         }
         if ($id -eq 'dev-quotes') { Invoke-BuildStep $id 'node.exe' @('--test') }
-        if ($id -in 'harness-local','harness-connect') {
+        if ($id -in 'harness-local','harness-connect', 'harness-gc') {
             $nativeManifest = if ($id -eq 'harness-connect') { Join-Path $root "$id/native/Cargo.toml" } else { Join-Path $root "$id/Cargo.toml" }
             Invoke-BuildStep $id 'cargo.exe' @('test','--locked','--manifest-path',$nativeManifest)
             Invoke-BuildStep $id 'cargo.exe' @('build','--release','--locked','--manifest-path',$nativeManifest,'--target',$rustTarget)
@@ -302,7 +302,7 @@ if ($selectedPlugins.Count -gt 0 -and $Stage -in 'All','Plugins') {
         }
         Invoke-BuildStep $id 'node.exe' @($packer,$id,$candidate)
     }
-    # Verify all nine packages together, or the six offline packages for a Desk-only build.
+    # Verify all ten packages together, or the six offline packages for a Desk-only build.
     if (-not $singleTarget -or $Target -eq 'harness-desk') {
         Invoke-BuildStep 'harness-core' 'node.exe' @('--test','v2/verify.test.cjs')
     }

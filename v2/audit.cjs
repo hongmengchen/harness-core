@@ -49,7 +49,7 @@ for (const entry of catalog) {
   }
 }
 // Validate separately distributed plugins without bundling them into Desk.
-const separate = ['dev-quotes', 'harness-local', 'harness-connect']
+const separate = ['dev-quotes', 'harness-local', 'harness-connect', 'harness-gc']
 for (const id of separate) {
   const meta = read(path.join(candidate, id + '.json'))
   const bytes = record(path.join(candidate, id + '-plugin.zip'))

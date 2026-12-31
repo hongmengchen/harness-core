@@ -79,6 +79,28 @@ const session: Fields = {
   'hiddenReason?': s,
 }
 export const definitions: Record<string, Definition> = {
+  'harness-gc': {
+    models: {
+      GcSize: { logical_bytes: n, exclusive_bytes: n, shared_bytes: n, unknown_files: n },
+      GcAction: { action: s, status: s, reasons: [s], estimate: 'GcSize', default: b },
+      GcTarget: {
+        id: s, path: s, kind: s, rule: s, last_write: 'string?', size: 'GcSize', actions: ['GcAction'],
+        findings: [{ code: s, 'relative_path?': s }], artifacts: [{ name: s, size: 'GcSize', status: s, reasons: [s] }],
+      },
+      GcState: {
+        phase: s, 'error?': 'string?', 'key?': s, 'roots?': [s], 'older?': s, 'worktreeOlder?': s, 'minAge?': s,
+        'scan?': { complete: b, issues: [s], targets: ['GcTarget'], summary: { total_targets: n, total_size: 'GcSize', reclaimable_default: 'GcSize' } },
+        'execution?': {
+          complete: b, estimated_bytes: n, issues: [s], recommendations: [s],
+          items: [{ id: s, path: s, action: s, strategy: 'string?', status: s, approved: [path], reasons: [s], estimated_bytes: n }],
+        },
+      },
+    },
+    methods: {
+      status: [{}, 'GcState'], scan: [{ category: s, root: s }, 'GcState'],
+      preview: [{ targets: [s], mode: s }, 'GcState'], apply: [{ key: s }, 'GcState'], dismiss: [{}, 'GcState'],
+    },
+  },
   'harness-connect': {
     methods: { devices: [{ action: s, payload: o }, o], probe: [{ peer: s }, { protocol: n }] },
   },

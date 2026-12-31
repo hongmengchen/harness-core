@@ -56,6 +56,7 @@ const recent = { sessions: list(session), cursor: null, indexed: true }
 const time = new Date(now).toISOString()
 
 function reply(method: string, args: unknown[], id: string) {
+  if (id === 'harness-gc' && method === 'status') return { phase: 'idle', roots: [], older: '30d', worktreeOlder: '7d', minAge: '24h' }
   if (id === 'kube-token' && method === 'list') return { entries: [], errors: [], version: '2' }
   switch (method) {
     case 'LoadSettings':
@@ -477,6 +478,40 @@ test('standalone local reads stay available offline and retain stale results acr
   await page.getByRole('alert').waitFor({ state: 'hidden' })
   assert.equal(await page.getByText('离线测试', { exact: true }).count(), 0)
   assert.equal(count('list'), initial + 3)
+})
+
+test('Harness GC limits selection to eligible rows and confirms the reviewed plan in Desk', async (t) => {
+  const { page, calls, handlers, count } = await open(t, 'harness-gc', true)
+  const view = page.frameLocator('iframe[title="harness-gc"]')
+  const size = { logical_bytes: 8192, exclusive_bytes: 4096, shared_bytes: 4096, unknown_files: 0 }
+  const targets = ['eligible', 'blocked'].map((status, index) => ({
+    id: 'fixture-' + index, rule: 'artifact.node', path: 'project-' + index + '/node_modules', size,
+    findings: [], artifacts: [], actions: [{ action: 'artifact_only', status, estimate: size, reasons: [] }],
+  }))
+  const results = () => ({ phase: 'results', scan: { complete: true, targets, summary: { total_targets: 2, total_size: size, reclaimable_default: size } } })
+  handlers.set('scan', results)
+  handlers.set('dismiss', results)
+  handlers.set('preview', () => ({ phase: 'review', key: 'review-key', execution: {
+    complete: true, issues: [], estimated_bytes: 4096, recommendations: [],
+    items: [{ status: 'planned', action: 'artifact_only', strategy: 'permanent', path: targets[0].path, reasons: [], approved: [], estimated_bytes: 4096 }],
+  }}))
+  handlers.set('apply', () => ({ phase: 'done', execution: { complete: true, issues: [], estimated_bytes: 4096, recommendations: [], items: [] } }))
+  await view.getByText('开始扫描').click()
+  await view.getByLabel('清理方式').selectOption('permanent')
+  assert.ok(await view.getByLabel(targets[1].path).isDisabled())
+  await view.getByLabel(targets[0].path).check()
+  await view.getByText('预览清单').click()
+  await view.getByText('返回调整').click()
+  assert.equal(count('apply'), 0)
+  await view.getByText('预览清单').click()
+  const confirm = view.getByText('确认永久删除')
+  await confirm.waitFor()
+  assert.ok(await confirm.isDisabled())
+  await view.getByText('我已核对路径和不可恢复操作').click()
+  await confirm.click()
+  await view.getByText('返回扫描').waitFor()
+  assert.deepEqual(calls.find(c => c.method === 'preview')?.args, [['fixture-0'], 'permanent'])
+  assert.deepEqual(calls.find(c => c.method === 'apply')?.args, ['review-key'])
 })
 
 test('disabled background frames receive the latest visibility even if they subscribe late', async (t) => {

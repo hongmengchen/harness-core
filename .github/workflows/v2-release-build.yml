@@ -26,6 +26,7 @@ on:
           - dev-quotes
           - harness-local
           - harness-connect
+          - harness-gc
 
 permissions:
   contents: read
@@ -66,7 +67,7 @@ jobs:
       - name: Fetch reviewed revisions
         run: |
           $pins = Get-Content harness-core/v2/revisions.json -Raw | ConvertFrom-Json -AsHashtable
-          $allIds = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token','harness-local','dev-quotes','harness-connect'
+          $allIds = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token','harness-local','dev-quotes','harness-connect','harness-gc'
           $ids = if ($env:TARGET -eq 'all' -or $env:TARGET -eq 'harness-desk') { $allIds } else { @($env:TARGET) }
           git config --global core.longpaths true
           foreach ($id in $ids) {

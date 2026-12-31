@@ -21,7 +21,7 @@ const desktop = {
   'harness-sessions': ['history', 'dialogs', 'git', 'copy', 'external', 'lan'],
   'skill-stats': ['history', 'filesystem', 'copy']
 }
-const optional = { 'harness-connect': ['lan'], 'harness-local': ['filesystem','external','copy'], 'dev-quotes': [] }
+const optional = { 'harness-gc': ['filesystem','git','history','trash'], 'harness-connect': ['lan'], 'harness-local': ['filesystem','external','copy'], 'dev-quotes': [] }
 const verifyAll = process.env.HD_VERIFY_ALL === '1'
 const tokens = ['argo-token', 'kube-token', 'npm-token']
 const sha256 = data => createHash('sha256').update(data).digest('hex')
@@ -432,7 +432,20 @@ for (const id of [...Object.keys(desktop), ...tokens, ...(verifyAll ? Object.key
     try {
       assert.deepEqual(await first.call('$hello'), { protocol: 2, id })
       assert.ok((await first.request('fixture.unlisted')).error, 'unlisted method accepted')
-      if (id === 'harness-connect') {
+      if (id === 'harness-gc') {
+        assert.equal((await first.call('status')).phase, 'idle')
+        assert.ok((await first.request('apply', ['no-plan'])).error)
+        const project = mkdir(path.join(box.home, 'test-project'))
+        fs.writeFileSync(path.join(project, 'package.json'), '{}')
+        mkdir(path.join(project, 'node_modules'))
+        let result = await first.call('scan', 'artifacts', project)
+        for (let i = 0; result.phase === 'scanning' && i < 100; i++) {
+          await delay(100)
+          result = await first.call('status')
+        }
+        assert.equal(result.scan.targets[0].rule, 'artifact.node')
+        assert.equal(result.scan.targets[0].actions[0].status, 'blocked')
+      } else if (id === 'harness-connect') {
         const status = await first.call('devices', 'status', {})
         assert.equal(status.enabled, false)
         assert.deepEqual(status.peers, [])

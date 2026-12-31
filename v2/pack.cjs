@@ -8,7 +8,7 @@ const desktop=['git-branch-manager','harness-sessions','skill-stats']
 const nativeDesktop=['git-branch-manager','harness-sessions','skill-stats']
 const tokens=['argo-token','kube-token','npm-token']
 const guiOnly=['dev-quotes']
-const nativePlugins=['harness-local','harness-connect']
+const nativePlugins=['harness-local','harness-connect','harness-gc']
 const digest=data=>crypto.createHash('sha256').update(data).digest('hex')
 function assert(ok,message){if(!ok)throw Error(message)}
 const {validate,validPath}=require('../dist/manifest-v2.cjs')

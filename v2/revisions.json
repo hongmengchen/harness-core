@@ -9,5 +9,6 @@
   "npm-token": "16fb071ad60467952b16f438f35bd58bcce1e5ad",
   "dev-quotes": "3325d83ecc2185466838c6ebf2c85ff6b5afeeb3",
   "harness-local": "094effb2f95dda25687a00785cfb1fa2842b2963",
-  "harness-connect": "26988e7a0e2ac446e9e4499bb27b13aeb43634d0"
+  "harness-connect": "26988e7a0e2ac446e9e4499bb27b13aeb43634d0",
+  "harness-gc": "881618437944ad070b4e84bc18a0ffc67b56f39f"
 }

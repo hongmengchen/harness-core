@@ -47,8 +47,10 @@ function backendMethods(repo) {
   const armRe = new RegExp(`^\\s*((?:"${NAME}"\\s*\\|\\s*)*"${NAME}")\\s*(?:if\\s[^=]*)?=>(.*)$`)
   const stubBody = /^\s*Ok\(\s*(?:json!\(\s*(?:true|false|null|\[\]|\{[^{}]*\})\s*\)|Value::Null)\s*\)\s*,?\s*(?:\/\/.*)?$/
   const rustFiles = walk(path.join(repo, 'native', 'src'), ['.rs'])
-  const localService = path.join(repo, 'src', 'hd_service.rs')
-  if (fs.existsSync(localService)) rustFiles.push(localService)
+  for (const src of ['src', 'crates/gc-cli/src']) {
+    const service = path.join(repo, src, 'hd_service.rs')
+    if (fs.existsSync(service)) rustFiles.push(service)
+  }
   for (const file of rustFiles) {
     const lines = read(file).split(/\r?\n/)
     lines.forEach((line, i) => {

@@ -12,7 +12,7 @@ const path = require('node:path')
 const { checkRepo } = require('./contract.cjs')
 const { scanRepo, loadDenylist } = require('./privacy-scan.cjs')
 
-const REPOS = ['harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'argo-token', 'kube-token', 'npm-token', 'dev-quotes', 'harness-local', 'harness-connect']
+const REPOS = ['harness-desk', 'git-branch-manager', 'harness-sessions', 'skill-stats', 'argo-token', 'kube-token', 'npm-token', 'dev-quotes', 'harness-local', 'harness-connect', 'harness-gc']
 const PLUGINS = REPOS.filter(id => id !== 'harness-desk')
 const BASELINE = path.join(__dirname, 'contract-baseline.json')
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
@@ -70,6 +70,14 @@ function staticChecks(root, id) {
     }
     const updater = conf.plugins?.updater
     if (updater && !(typeof updater.pubkey === 'string' && updater.pubkey.length > 40)) err('tauri updater pubkey is missing')
+  }
+  if (id === 'harness-gc') {
+    const version = /^version\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(path.join(repo, 'Cargo.toml'), 'utf8'))?.[1]
+    if (!version || version !== appVersion) err('workspace version must match plugin.json')
+    for (const name of ['harness-gc-core', 'harness-gc-cli']) {
+      const problem = lockHasPackage(repo, { name, version })
+      if (problem) err(problem)
+    }
   }
   const nativeDir = path.join(repo, 'native')
   const nativePkg = cargoPackage(nativeDir)

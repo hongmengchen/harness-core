@@ -51,7 +51,7 @@ export function layout(
   assert.equal(pins['harness-core'], core)
   const products = [...shells.keys(), terminal, ...tokens]
   if (additional.some((id) => Object.hasOwn(pins, id))) products.push(...additional)
-  if (Object.hasOwn(expected, 'harness-connect')) products.push('harness-connect')
+  for (const id of ['harness-connect', 'harness-gc']) if (Object.hasOwn(expected, id)) products.push(id)
   assert.deepEqual(Object.keys(pins).sort(), [...products, 'harness-core'].sort())
   assert.deepEqual(Object.keys(expected).sort(), [...products].sort(), 'Review all revisions before staging')
   for (const id of products) {

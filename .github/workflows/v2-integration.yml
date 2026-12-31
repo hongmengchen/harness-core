@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       revisions:
-        description: "JSON object mapping eleven official product ids to reviewed 40-character SHAs"
+        description: "JSON object mapping twelve official product ids to reviewed 40-character SHAs"
         required: true
         type: string
 permissions:
@@ -44,8 +44,8 @@ jobs:
         run: |
           if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:REVISIONS = Get-Content harness-core/v2/revisions.json -Raw }
           $pins = ConvertFrom-Json -AsHashtable $env:REVISIONS
-          $ids = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token','harness-local','dev-quotes','harness-connect'
-          if ($pins.Count -ne $ids.Count) { throw 'Expected eleven pinned revisions' }
+          $ids = 'harness-desk','git-branch-manager','harness-sessions','skill-stats','harness-terminal','argo-token','kube-token','npm-token','harness-local','dev-quotes','harness-connect','harness-gc'
+          if ($pins.Count -ne $ids.Count) { throw 'Expected twelve pinned revisions' }
           git config --global core.longpaths true
           foreach ($id in $ids) {
             $rev = $pins[$id]
