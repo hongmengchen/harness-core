@@ -1,7 +1,7 @@
 {
   "harness-desk": {
-    "version": "2.3.0",
-    "notes": "插件中心可发现需要新版 HD 的插件，显示最低版本和更新入口。自动更新和批量更新会跳过暂不兼容的版本。"
+    "version": "2.3.1",
+    "notes": "支持按需安装 Harness GC。升级重启后，在插件中心搜索「工作区清理」，即可检查开发缓存和 Agent 工作树的磁盘占用。"
   },
   "harness-sessions": {
     "version": "2.4.0",

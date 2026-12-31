@@ -10,7 +10,7 @@ param(
     [string] $RustBin,
     [switch] $UpdaterArtifacts,
     [string[]] $UpdaterApps = @('harness-desk', 'harness-sessions'),
-    [string] $Version = '2.3.0'
+    [string] $Version = '2.3.1'
 )
 
 Set-StrictMode -Version Latest
