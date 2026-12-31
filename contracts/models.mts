@@ -88,6 +88,7 @@ export const definitions: Record<string, Definition> = {
         findings: [{ code: s, 'relative_path?': s }], artifacts: [{ name: s, size: 'GcSize', status: s, reasons: [s] }],
       },
       GcState: {
+        'progress?': { stage: s, elapsed_seconds: n, entries: n, total: n, completed: n },
         phase: s, 'error?': 'string?', 'key?': s, 'roots?': [s], 'older?': s, 'worktreeOlder?': s, 'minAge?': s,
         'scan?': { complete: b, issues: [s], targets: ['GcTarget'], summary: { total_targets: n, total_size: 'GcSize', reclaimable_default: 'GcSize' } },
         'execution?': {

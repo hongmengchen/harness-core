@@ -489,7 +489,13 @@ test('Harness GC limits selection to eligible rows and confirms the reviewed pla
     findings: [], artifacts: [], actions: [{ action: 'artifact_only', status, estimate: size, reasons: [] }],
   }))
   const results = () => ({ phase: 'results', scan: { complete: true, targets, summary: { total_targets: 2, total_size: size, reclaimable_default: size } } })
-  handlers.set('scan', results)
+  const scanning = () => ({ phase: 'scanning', progress: {
+    stage: 'measuring', elapsed_seconds: 67, entries: 12345, completed: 1, total: 2,
+  }})
+  handlers.set('scan', () => {
+    handlers.set('status', scanning)
+    return scanning()
+  })
   handlers.set('dismiss', results)
   handlers.set('preview', () => ({ phase: 'review', key: 'review-key', execution: {
     complete: true, issues: [], estimated_bytes: 4096, recommendations: [],
@@ -497,6 +503,11 @@ test('Harness GC limits selection to eligible rows and confirms the reviewed pla
   }}))
   handlers.set('apply', () => ({ phase: 'done', execution: { complete: true, issues: [], estimated_bytes: 4096, recommendations: [], items: [] } }))
   await view.getByText('开始扫描').click()
+  await view.getByText('已用 1:07').waitFor()
+  assert.equal(await view.getByRole('progressbar').getAttribute('value'), '1')
+  assert.equal(await view.getByRole('progressbar').getAttribute('max'), '2')
+  await view.getByText('已检查 12,345 个文件和目录').waitFor()
+  handlers.set('status', results)
   await view.getByLabel('清理方式').selectOption('permanent')
   assert.ok(await view.getByLabel(targets[1].path).isDisabled())
   await view.getByLabel(targets[0].path).check()
